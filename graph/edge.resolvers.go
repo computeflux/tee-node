@@ -83,6 +83,7 @@ func (r *queryResolver) EdgeModels(ctx context.Context) ([]*model.ModelInfo, err
 // 返回模型与路由的混合列表；route 与独立模型同名时，route 优先覆盖。
 // 模型端应用全部筛选条件（context、价格、模态）；路由端仅按名称关键字与价格过滤，
 // context / 模态对路由无意义故不施加。
+// 结果按调用次数与成功率降序排行，路由的热度由成员模型的 provider 统计聚合而来。
 func (r *queryResolver) Models(ctx context.Context, keyword *string, minContext *int, maxContext *int, minPrice *int, maxPrice *int, modalities *int, offset *int, limit *int) ([]*model.ModelInfoWithProvider, error) {
 	var kw string
 	if keyword != nil {
@@ -121,11 +122,11 @@ func (r *queryResolver) Models(ctx context.Context, keyword *string, minContext 
 		return nil, err
 	}
 
-	// 3. models 和 routes 都直接进列表。
-	result := make([]*model.ModelInfoWithProvider, 0, len(models)+len(routes))
-	// 4. 收集可用的模型 ID，用于判断路由是否有后端。
+	// 3. models 和 routes 都直接进列表，并记录各自的排行依据。
+	ranked := make([]rankedModel, 0, len(models)+len(routes))
+	// 4. 收集模型所属 provider 的调用统计，用于判断路由是否有后端并聚合路由热度。
 	// 可用性过滤（个人算力隧道在线、第三方有 APIKey）已在 Indexer.ListModels 内完成。
-	modelIDSet := make(map[uint64]struct{}, len(models))
+	modelRanks := make(map[uint64]modelRank, len(models))
 	for _, item := range models {
 		m := item.Model
 		p := item.Provider
@@ -134,42 +135,50 @@ func (r *queryResolver) Models(ctx context.Context, keyword *string, minContext 
 			modelIDs[i] = int(v)
 		}
 
-		result = append(result, &model.ModelInfoWithProvider{
-			ID: int(item.ID),
-			Model: &model.ModelInfo{
-				Name:            m.Name,
-				ProviderID:      int(m.ProviderID),
-				ModelType:       int(m.ModelType),
-				ModelID:         "",
-				Urls:            m.URIS,
-				Thinking:        m.Thinking,
-				InputModalities: int(m.InputModalities),
-				ContextLength:   int(m.ContextLength),
-				InPrice:         int(m.InPrice),
-				CachedPrice:     int(m.CachedPrice),
-				OutPrice:        int(m.OutPrice),
-				IsActive:        m.IsActive,
-				CreatedAt:       int(m.CreatedAt),
-			},
-			Provider: &model.ProviderInfo{
-				Owner:         p.Owner.String(),
-				Name:          p.Name,
-				LogoURL:       p.LogoURL,
-				Description:   p.Description,
-				ModelIds:      modelIDs,
-				Region:        int(p.Region),
-				Deposit:       int(p.Deposit),
-				FeeRate:       int(p.FeeRate),
-				Priority:      int(p.Priority),
-				TotalRequests: int(p.TotalRequests),
-				SuccessRate:   int(p.SuccessRate),
-				AvgLatency:    int(p.AvgLatency),
-				UptimeSLA:     int(p.UptimeSLA),
-				IsActive:      p.IsActive,
-				CreatedAt:     int(p.CreatedAt),
+		rank := modelRank{
+			providerID:  m.ProviderID,
+			requests:    p.TotalRequests,
+			successRate: p.SuccessRate,
+		}
+		modelRanks[item.ID] = rank
+		ranked = append(ranked, rankedModel{
+			rank: rank,
+			item: &model.ModelInfoWithProvider{
+				ID: int(item.ID),
+				Model: &model.ModelInfo{
+					Name:            m.Name,
+					ProviderID:      int(m.ProviderID),
+					ModelType:       int(m.ModelType),
+					ModelID:         "",
+					Urls:            m.URIS,
+					Thinking:        m.Thinking,
+					InputModalities: int(m.InputModalities),
+					ContextLength:   int(m.ContextLength),
+					InPrice:         int(m.InPrice),
+					CachedPrice:     int(m.CachedPrice),
+					OutPrice:        int(m.OutPrice),
+					IsActive:        m.IsActive,
+					CreatedAt:       int(m.CreatedAt),
+				},
+				Provider: &model.ProviderInfo{
+					Owner:         p.Owner.String(),
+					Name:          p.Name,
+					LogoURL:       p.LogoURL,
+					Description:   p.Description,
+					ModelIds:      modelIDs,
+					Region:        int(p.Region),
+					Deposit:       int(p.Deposit),
+					FeeRate:       int(p.FeeRate),
+					Priority:      int(p.Priority),
+					TotalRequests: int(p.TotalRequests),
+					SuccessRate:   int(p.SuccessRate),
+					AvgLatency:    int(p.AvgLatency),
+					UptimeSLA:     int(p.UptimeSLA),
+					IsActive:      p.IsActive,
+					CreatedAt:     int(p.CreatedAt),
+				},
 			},
 		})
-		modelIDSet[item.ID] = struct{}{}
 	}
 
 	for _, route := range routes {
@@ -198,7 +207,7 @@ func (r *queryResolver) Models(ctx context.Context, keyword *string, minContext 
 		if d.RouteType == gateway.EdgeRoute {
 			hasBackend := false
 			for _, modelID := range d.ModelIds {
-				if _, ok := modelIDSet[modelID]; ok {
+				if _, ok := modelRanks[modelID]; ok {
 					hasBackend = true
 					break
 				}
@@ -210,7 +219,7 @@ func (r *queryResolver) Models(ctx context.Context, keyword *string, minContext 
 
 		modelIds := make([]int, 0, len(d.ModelIds))
 		for _, modelID := range d.ModelIds {
-			if _, ok := modelIDSet[modelID]; ok {
+			if _, ok := modelRanks[modelID]; ok {
 				modelIds = append(modelIds, int(modelID))
 			}
 		}
@@ -219,21 +228,32 @@ func (r *queryResolver) Models(ctx context.Context, keyword *string, minContext 
 			continue
 		}
 
-		result = append(result, &model.ModelInfoWithProvider{
-			ID: int(route.ID),
-			Route: &model.RouteInfo{
-				ID:          int(route.ID),
-				Name:        d.Name,
-				RouteType:   int(d.RouteType),
-				InPrice:     int(d.InPrice),
-				OutPrice:    int(d.OutPrice),
-				CachedPrice: int(d.CachedPrice),
-				ModelIds:    modelIds,
-				IsActive:    d.IsActive,
-				IsOfficial:  d.IsOfficial,
-				CreatedAt:   int(d.CreatedAt),
+		ranked = append(ranked, rankedModel{
+			rank: aggregateRouteRank(d.ModelIds, modelRanks),
+			item: &model.ModelInfoWithProvider{
+				ID: int(route.ID),
+				Route: &model.RouteInfo{
+					ID:          int(route.ID),
+					Name:        d.Name,
+					RouteType:   int(d.RouteType),
+					InPrice:     int(d.InPrice),
+					OutPrice:    int(d.OutPrice),
+					CachedPrice: int(d.CachedPrice),
+					ModelIds:    modelIds,
+					IsActive:    d.IsActive,
+					IsOfficial:  d.IsOfficial,
+					CreatedAt:   int(d.CreatedAt),
+				},
 			},
 		})
+	}
+
+	// 5. 排行榜：调用次数降序，其次成功率降序，同分保持原顺序。
+	sortRanked(ranked)
+
+	result := make([]*model.ModelInfoWithProvider, len(ranked))
+	for i := range ranked {
+		result[i] = ranked[i].item
 	}
 
 	return result, nil
