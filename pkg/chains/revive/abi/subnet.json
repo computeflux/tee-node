@@ -44,13 +44,13 @@
         "displayName": [
           "[u8; 32]"
         ],
-        "type": 23
+        "type": 16
       },
       "balance": {
         "displayName": [
           "Balance"
         ],
-        "type": 37
+        "type": 20
       },
       "blockNumber": {
         "displayName": [
@@ -62,7 +62,7 @@
         "displayName": [
           "Hash"
         ],
-        "type": 78
+        "type": 52
       },
       "nativeToEthRatio": 100000000,
       "staticBufferSize": 16384,
@@ -70,7 +70,7 @@
         "displayName": [
           "Timestamp"
         ],
-        "type": 19
+        "type": 13
       }
     },
     "events": [],
@@ -203,1192 +203,12 @@
         "args": [
           {
             "docs": [],
-            "label": "name",
-            "type": {
-              "displayName": [
-                "Bytes"
-              ],
-              "type": 13
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "注册一个新的区域（Region）。",
-          "",
-          "为 Subnet 网络新增一个地理或逻辑区域，区域 ID 自增分配，",
-          "可用于后续 Worker 注册时选择所属区域。",
-          "",
-          "# 调用权限",
-          "仅治理合约（gov）可调用。",
-          "",
-          "# 参数",
-          "- `name`：区域名称（字节数组）。",
-          "",
-          "# 返回值",
-          "- `Ok(())`：区域设置成功。",
-          "- `Err(Error::MustCallByMainContract)`：调用者不是治理合约。"
-        ],
-        "label": "set_region",
-        "mutates": true,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 4
-        },
-        "selector": "0x9be00ada"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "id",
-            "type": {
-              "displayName": [
-                "u32"
-              ],
-              "type": 5
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "根据区域 ID 查询区域名称。",
-          "",
-          "# 调用权限",
-          "任何人（只读查询）。",
-          "",
-          "# 参数",
-          "- `id`：区域 ID。",
-          "",
-          "# 返回值",
-          "- `Some(Bytes)`：该区域对应的名称。",
-          "- `None`：区域不存在。"
-        ],
-        "label": "region",
-        "mutates": false,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 15
-        },
-        "selector": "0x04fa4af4"
-      },
-      {
-        "args": [],
-        "default": false,
-        "docs": [
-          "列出所有已注册的区域。",
-          "",
-          "返回所有区域的 ID 和名称列表，按 ID 降序排列，最多返回 1000 条记录。",
-          "",
-          "# 调用权限",
-          "任何人（只读查询）。",
-          "",
-          "# 返回值",
-          "- `Vec<(u32, Bytes)>`：区域 ID 与名称的列表，降序排列，最多 1000 条。"
-        ],
-        "label": "regions",
-        "mutates": false,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 18
-        },
-        "selector": "0x0c51e916"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "level",
-            "type": {
-              "displayName": [
-                "u8"
-              ],
-              "type": 7
-            }
-          },
-          {
-            "docs": [],
-            "label": "price",
-            "type": {
-              "displayName": [
-                "RunPrice"
-              ],
-              "type": 20
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "设置指定等级的运行价格。",
-          "",
-          "为 Worker 的不同等级配置对应的运行定价信息。",
-          "",
-          "# 调用权限",
-          "仅治理合约（gov）可调用。",
-          "",
-          "# 参数",
-          "- `level`：Worker 等级（如 0, 1, 2 ...）。",
-          "- `price`：该等级对应的运行价格结构体。",
-          "",
-          "# 返回值",
-          "- `Ok(())`：设置成功。",
-          "- `Err(Error::MustCallByMainContract)`：调用者不是治理合约。"
-        ],
-        "label": "set_level_price",
-        "mutates": true,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 4
-        },
-        "selector": "0xdb7a9a1b"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "level",
-            "type": {
-              "displayName": [
-                "u8"
-              ],
-              "type": 7
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "查询指定等级的运行价格。",
-          "",
-          "# 调用权限",
-          "任何人（只读查询）。",
-          "",
-          "# 参数",
-          "- `level`：Worker 等级。",
-          "",
-          "# 返回值",
-          "- `Some(RunPrice)`：该等级对应的价格信息。",
-          "- `None`：该等级价格未设置。"
-        ],
-        "label": "level_price",
-        "mutates": false,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 22
-        },
-        "selector": "0x2dcb3906"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "info",
-            "type": {
-              "displayName": [
-                "AssetInfo"
-              ],
-              "type": 25
-            }
-          },
-          {
-            "docs": [],
-            "label": "price",
-            "type": {
-              "displayName": [
-                "U256"
-              ],
-              "type": 26
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "注册一种新的资产。",
-          "",
-          "新增一种可用于 Worker 抵押的资产类型，并为其设置单价。",
-          "资产 ID 自增分配。",
-          "",
-          "# 调用权限",
-          "仅治理合约（gov）可调用。",
-          "",
-          "# 参数",
-          "- `info`：资产信息结构体（如资产名称、精度等）。",
-          "- `price`：资产单价（U256）。",
-          "",
-          "# 返回值",
-          "- `Ok(())`：资产注册成功。",
-          "- `Err(Error::MustCallByMainContract)`：调用者不是治理合约。"
-        ],
-        "label": "set_asset",
-        "mutates": true,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 4
-        },
-        "selector": "0x2455d716"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "id",
-            "type": {
-              "displayName": [
-                "u32"
-              ],
-              "type": 5
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "根据资产 ID 查询资产信息及价格。",
-          "",
-          "# 调用权限",
-          "任何人（只读查询）。",
-          "",
-          "# 参数",
-          "- `id`：资产 ID。",
-          "",
-          "# 返回值",
-          "- `Some((AssetInfo, U256))`：资产信息和单价。",
-          "- `None`：资产不存在。"
-        ],
-        "label": "asset",
-        "mutates": false,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 29
-        },
-        "selector": "0x0bd40606"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "amount",
-            "type": {
-              "displayName": [
-                "U256"
-              ],
-              "type": 26
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "设置全局最小抵押金额。",
-          "",
-          "Worker 启动时必须满足总抵押金额不低于该值。",
-          "",
-          "# 调用权限",
-          "仅治理合约（gov）可调用。",
-          "",
-          "# 参数",
-          "- `amount`：最小抵押金额（U256）。",
-          "",
-          "# 返回值",
-          "- `Ok(())`：设置成功。",
-          "- `Err(Error::MustCallByMainContract)`：调用者不是治理合约。"
-        ],
-        "label": "set_min_mortgage",
-        "mutates": true,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 4
-        },
-        "selector": "0x2f4c1fc8"
-      },
-      {
-        "args": [],
-        "default": false,
-        "docs": [
-          "查询全局最小抵押金额。",
-          "",
-          "# 调用权限",
-          "任何人（只读查询）。",
-          "",
-          "# 返回值",
-          "- `U256`：当前全局最小抵押金额，若未设置则返回 0。"
-        ],
-        "label": "min_mortgage",
-        "mutates": false,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 30
-        },
-        "selector": "0xffba6a8f"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "level",
-            "type": {
-              "displayName": [
-                "u8"
-              ],
-              "type": 7
-            }
-          },
-          {
-            "docs": [],
-            "label": "amount",
-            "type": {
-              "displayName": [
-                "U256"
-              ],
-              "type": 26
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "设置指定等级的最小抵押金额。",
-          "",
-          "可为不同等级的 Worker 设置不同的最低抵押要求，",
-          "若某等级未单独设置，则回退到全局最小抵押金额。",
-          "",
-          "# 调用权限",
-          "仅治理合约（gov）可调用。",
-          "",
-          "# 参数",
-          "- `level`：Worker 等级。",
-          "- `amount`：该等级对应的最小抵押金额。",
-          "",
-          "# 返回值",
-          "- `Ok(())`：设置成功。",
-          "- `Err(Error::MustCallByMainContract)`：调用者不是治理合约。"
-        ],
-        "label": "set_level_min_mortgage",
-        "mutates": true,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 4
-        },
-        "selector": "0xa129a90b"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "level",
-            "type": {
-              "displayName": [
-                "u8"
-              ],
-              "type": 7
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "查询指定等级的最小抵押金额。",
-          "",
-          "优先返回该等级单独设置的值；若未设置，则返回全局最小抵押金额；",
-          "若全局也未设置，则返回 0。",
-          "",
-          "# 调用权限",
-          "任何人（只读查询）。",
-          "",
-          "# 参数",
-          "- `level`：Worker 等级。",
-          "",
-          "# 返回值",
-          "- `U256`：该等级的最小抵押金额。"
-        ],
-        "label": "level_min_mortgage",
-        "mutates": false,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 30
-        },
-        "selector": "0x67cfee00"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "worker_id",
-            "type": {
-              "displayName": [
-                "u64"
-              ],
-              "type": 19
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "计算指定 Worker 已抵押的总资源量。",
-          "",
-          "遍历该 Worker 的所有有效抵押记录，累加 CPU、内存、CVM CPU、CVM 内存、磁盘和 GPU 资源。",
-          "已标记为删除（deleted）的抵押记录不参与计算。",
-          "",
-          "# 调用权限",
-          "任何人（只读查询）。",
-          "",
-          "# 参数",
-          "- `worker_id`：Worker 的唯一 ID。",
-          "",
-          "# 返回值",
-          "- `(cpu, mem, cvm_cpu, cvm_mem, disk, gpu)`：六种资源的总量元组。"
-        ],
-        "label": "worker_total_resources",
-        "mutates": false,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 32
-        },
-        "selector": "0x0687a907"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "worker_id",
-            "type": {
-              "displayName": [
-                "u64"
-              ],
-              "type": 19
-            }
-          }
-        ],
-        "default": false,
-        "docs": [],
-        "label": "worker_total_mortgage",
-        "mutates": false,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 30
-        },
-        "selector": "0xb1a75af1"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "worker_id",
-            "type": {
-              "displayName": [
-                "NodeID"
-              ],
-              "type": 33
-            }
-          },
-          {
-            "docs": [],
-            "label": "amount",
-            "type": {
-              "displayName": [
-                "U256"
-              ],
-              "type": 26
-            }
-          },
-          {
-            "docs": [],
-            "label": "to",
-            "type": {
-              "displayName": [
-                "Address"
-              ],
-              "type": 9
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "罚没（slash）指定 Worker 的抵押资产。",
-          "",
-          "从该 Worker 的抵押记录中按顺序扣除指定金额，将被扣除的代币转账到指定地址。",
-          "若某条抵押记录金额不足，则继续扣除下一条，直到满足罚没金额为止。",
-          "被完全扣除的记录会被标记为删除。",
-          "",
-          "# 调用权限",
-          "仅 Cloud 合约可调用。",
-          "",
-          "# 参数",
-          "- `worker_id`：目标 Worker 的 ID。",
-          "- `amount`：需要罚没的总金额。",
-          "- `to`：罚没资金接收地址。",
-          "",
-          "# 返回值",
-          "- `Ok(())`：罚没成功。",
-          "- `Err(Error::MustCallByMainContract)`：调用者不是 Cloud 合约。",
-          "- `Err(Error::SlashAmountTooLarge)`：罚没金额超过实际抵押总额。",
-          "- `Err(Error::WorkerMortgageNotExist)`：抵押记录不存在。",
-          "- `Err(Error::TransferFailed)`：转账失败。"
-        ],
-        "label": "slash_worker_mortgage",
-        "mutates": true,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 4
-        },
-        "selector": "0x16b80a11"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "id",
-            "type": {
-              "displayName": [
-                "NodeID"
-              ],
-              "type": 33
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "根据 Worker ID 查询 Worker 详情。",
-          "",
-          "返回的 Worker 信息中包含从 `WORKER_STATUS` 映射中实时读取的状态字段。",
-          "",
-          "# 调用权限",
-          "任何人（只读查询）。",
-          "",
-          "# 参数",
-          "- `id`：Worker 的唯一 ID。",
-          "",
-          "# 返回值",
-          "- `Some(K8sCluster)`：Worker 详细信息（含实时状态）。",
-          "- `None`：Worker 不存在。"
-        ],
-        "label": "worker",
-        "mutates": false,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 42
-        },
-        "selector": "0xfbdd2921"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "start",
-            "type": {
-              "displayName": [
-                "Option"
-              ],
-              "type": 43
-            }
-          },
-          {
-            "docs": [],
-            "label": "size",
-            "type": {
-              "displayName": [
-                "u64"
-              ],
-              "type": 19
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "分页列出 Worker 列表。",
-          "",
-          "按 Worker ID 降序排列返回 Worker 信息，支持分页查询。",
-          "`start=None` 表示从最新的 Worker 开始查询。",
-          "",
-          "# 调用权限",
-          "任何人（只读查询）。",
-          "",
-          "# 参数",
-          "- `start`：起始 Worker ID（可选），`None` 表示从最新开始。",
-          "- `size`：本次查询返回的最大数量。",
-          "",
-          "# 返回值",
-          "- `Vec<(u64, K8sCluster)>`：Worker ID 与详细信息的列表。"
-        ],
-        "label": "workers",
-        "mutates": false,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 46
-        },
-        "selector": "0x091da8ad"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "user",
-            "type": {
-              "displayName": [
-                "Address"
-              ],
-              "type": 9
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "根据用户地址查询其拥有的 Worker。",
-          "",
-          "通过 `OWNER_OF_WORKER` 映射查找用户对应的 Worker ID，再返回 Worker 详情。",
-          "",
-          "# 调用权限",
-          "任何人（只读查询）。",
-          "",
-          "# 参数",
-          "- `user`：用户地址。",
-          "",
-          "# 返回值",
-          "- `Some((u64, K8sCluster))`：用户拥有的 Worker ID 及详细信息。",
-          "- `None`：该用户未拥有 Worker。"
-        ],
-        "label": "user_worker",
-        "mutates": false,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 48
-        },
-        "selector": "0xc95fc076"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "id",
-            "type": {
-              "displayName": [
-                "AccountId"
-              ],
-              "type": 35
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "根据 P2P/Mint ID 查询对应的 Worker。",
-          "",
-          "通过 `MINT_OF_WORKER` 映射查找 P2P ID 对应的 Worker ID，再返回 Worker 详情。",
-          "",
-          "# 调用权限",
-          "任何人（只读查询）。",
-          "",
-          "# 参数",
-          "- `id`：Worker 的 P2P ID（AccountId 类型）。",
-          "",
-          "# 返回值",
-          "- `Some((u64, K8sCluster))`：Worker ID 及详细信息。",
-          "- `None`：不存在对应 Worker。"
-        ],
-        "label": "mint_worker",
-        "mutates": false,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 48
-        },
-        "selector": "0x08330ff4"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "name",
-            "type": {
-              "displayName": [
-                "Bytes"
-              ],
-              "type": 13
-            }
-          },
-          {
-            "docs": [],
-            "label": "p2p_id",
-            "type": {
-              "displayName": [
-                "AccountId"
-              ],
-              "type": 35
-            }
-          },
-          {
-            "docs": [],
-            "label": "ip",
-            "type": {
-              "displayName": [
-                "Ip"
-              ],
-              "type": 39
-            }
-          },
-          {
-            "docs": [],
-            "label": "port",
-            "type": {
-              "displayName": [
-                "u32"
-              ],
-              "type": 5
-            }
-          },
-          {
-            "docs": [],
-            "label": "level",
-            "type": {
-              "displayName": [
-                "u8"
-              ],
-              "type": 7
-            }
-          },
-          {
-            "docs": [],
-            "label": "region_id",
-            "type": {
-              "displayName": [
-                "u32"
-              ],
-              "type": 5
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "注册一个新的 Worker 节点。",
-          "",
-          "调用者成为该 Worker 的拥有者，P2P ID 与 Worker ID 绑定。",
-          "每个地址只能注册一个 Worker。Worker 初始状态为 0（未启动）。",
-          "",
-          "# 调用权限",
-          "任何人（每个地址限注册一个 Worker）。",
-          "",
-          "# 参数",
-          "- `name`：Worker 名称。",
-          "- `p2p_id`：Worker 的 P2P 身份 ID。",
-          "- `ip`：Worker 的网络 IP 地址。",
-          "- `port`：Worker 的服务端口。",
-          "- `level`：Worker 等级。",
-          "- `region_id`：所属区域 ID（必须已存在）。",
-          "",
-          "# 返回值",
-          "- `Ok(NodeID)`：新注册的 Worker ID。",
-          "- `Err(Error::RegionNotExist)`：指定的区域不存在。"
-        ],
-        "label": "worker_register",
-        "mutates": true,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 50
-        },
-        "selector": "0x1651118b"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "id",
-            "type": {
-              "displayName": [
-                "NodeID"
-              ],
-              "type": 33
-            }
-          },
-          {
-            "docs": [],
-            "label": "name",
-            "type": {
-              "displayName": [
-                "Bytes"
-              ],
-              "type": 13
-            }
-          },
-          {
-            "docs": [],
-            "label": "ip",
-            "type": {
-              "displayName": [
-                "Ip"
-              ],
-              "type": 39
-            }
-          },
-          {
-            "docs": [],
-            "label": "port",
-            "type": {
-              "displayName": [
-                "u32"
-              ],
-              "type": 5
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "更新 Worker 的基本信息。",
-          "",
-          "允许 Worker 拥有者修改 Worker 的名称、IP 地址和端口。",
-          "",
-          "# 调用权限",
-          "仅 Worker 拥有者可调用。",
-          "",
-          "# 参数",
-          "- `id`：目标 Worker 的 ID。",
-          "- `name`：新的 Worker 名称。",
-          "- `ip`：新的 IP 地址。",
-          "- `port`：新的服务端口。",
-          "",
-          "# 返回值",
-          "- `Ok(())`：更新成功。",
-          "- `Err(Error::WorkerNotExist)`：Worker 不存在。",
-          "- `Err(Error::WorkerNotOwnedByCaller)`：调用者不是该 Worker 的拥有者。"
-        ],
-        "label": "worker_update",
-        "mutates": true,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 4
-        },
-        "selector": "0x99440f2f"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "id",
-            "type": {
-              "displayName": [
-                "NodeID"
-              ],
-              "type": 33
-            }
-          },
-          {
-            "docs": [],
-            "label": "cpu",
-            "type": {
-              "displayName": [
-                "u32"
-              ],
-              "type": 5
-            }
-          },
-          {
-            "docs": [],
-            "label": "mem",
-            "type": {
-              "displayName": [
-                "u32"
-              ],
-              "type": 5
-            }
-          },
-          {
-            "docs": [],
-            "label": "cvm_cpu",
-            "type": {
-              "displayName": [
-                "u32"
-              ],
-              "type": 5
-            }
-          },
-          {
-            "docs": [],
-            "label": "cvm_mem",
-            "type": {
-              "displayName": [
-                "u32"
-              ],
-              "type": 5
-            }
-          },
-          {
-            "docs": [],
-            "label": "disk",
-            "type": {
-              "displayName": [
-                "u32"
-              ],
-              "type": 5
-            }
-          },
-          {
-            "docs": [],
-            "label": "gpu",
-            "type": {
-              "displayName": [
-                "u32"
-              ],
-              "type": 5
-            }
-          },
-          {
-            "docs": [],
-            "label": "deposit",
-            "type": {
-              "displayName": [
-                "U256"
-              ],
-              "type": 26
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "为 Worker 添加资源抵押。",
-          "",
-          "Worker 拥有者通过向合约转入代币来抵押资源。抵押时需声明 CPU、内存、CVM CPU、CVM 内存、",
-          "磁盘和 GPU 数量。实际转账金额必须大于等于声明的 `deposit` 金额。",
-          "Worker 必须处于未启动状态（status == 0）才能抵押。",
-          "",
-          "# 调用权限",
-          "仅 Worker 拥有者可调用。",
-          "",
-          "# 参数",
-          "- `id`：Worker ID。",
-          "- `cpu`：抵押的 CPU 资源量。",
-          "- `mem`：抵押的内存资源量。",
-          "- `cvm_cpu`：抵押的 CVM CPU 资源量。",
-          "- `cvm_mem`：抵押的 CVM 内存资源量。",
-          "- `disk`：抵押的磁盘资源量。",
-          "- `gpu`：抵押的 GPU 资源量。",
-          "- `deposit`：声明的抵押金额（实际转账金额必须 ≥ 此值）。",
-          "",
-          "# 返回值",
-          "- `Ok(u32)`：新创建的抵押记录 ID。",
-          "- `Err(Error::WorkerNotExist)`：Worker 不存在。",
-          "- `Err(Error::WorkerNotOwnedByCaller)`：调用者不是拥有者。",
-          "- `Err(Error::WorkerStatusNotReady)`：Worker 已启动，不可抵押。",
-          "- `Err(Error::DepositNotEnough)`：实际转账金额不足。"
-        ],
-        "label": "worker_mortgage",
-        "mutates": true,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 52
-        },
-        "selector": "0xda110525"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "worker_id",
-            "type": {
-              "displayName": [
-                "NodeID"
-              ],
-              "type": 33
-            }
-          },
-          {
-            "docs": [],
-            "label": "mortgage_id",
-            "type": {
-              "displayName": [
-                "u32"
-              ],
-              "type": 5
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "解除 Worker 的指定抵押记录并退还资金。",
-          "",
-          "将指定的抵押记录标记为删除，并将该记录对应的抵押金额全额退还给 Worker 拥有者。",
-          "Worker 必须处于未启动状态（status == 0）才能解抵押。",
-          "",
-          "# 调用权限",
-          "仅 Worker 拥有者可调用。",
-          "",
-          "# 参数",
-          "- `worker_id`：Worker ID。",
-          "- `mortgage_id`：要解除的抵押记录 ID。",
-          "",
-          "# 返回值",
-          "- `Ok(u32)`：已解除的抵押记录 ID。",
-          "- `Err(Error::WorkerNotExist)`：Worker 不存在。",
-          "- `Err(Error::WorkerNotOwnedByCaller)`：调用者不是拥有者。",
-          "- `Err(Error::WorkerStatusNotReady)`：Worker 已启动，不可解抵押。",
-          "- `Err(Error::WorkerMortgageNotExist)`：抵押记录不存在。",
-          "- `Err(Error::TransferFailed)`：退款转账失败。"
-        ],
-        "label": "worker_unmortgage",
-        "mutates": true,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 52
-        },
-        "selector": "0x35ad6540"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "id",
-            "type": {
-              "displayName": [
-                "NodeID"
-              ],
-              "type": 33
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "启动 Worker。",
-          "",
-          "侧链调用此函数将 Worker 状态置为 1（运行中）。",
-          "启动前会校验 Worker 的总抵押金额是否达到对应等级的最低要求，",
-          "并校验 Worker 是否至少抵押了一种资源（CPU、内存、磁盘、GPU 等）。",
-          "",
-          "# 调用权限",
-          "仅侧链多签地址（tee_chain）可调用。",
-          "",
-          "# 参数",
-          "- `id`：要启动的 Worker ID。",
-          "",
-          "# 返回值",
-          "- `Ok(())`：启动成功。",
-          "- `Err(Error::WorkerNotExist)`：Worker 不存在。",
-          "- `Err(Error::InvalidTeeChainCaller)`：调用者不是侧链多签地址。",
-          "- `Err(Error::MortgageNotEnough)`：抵押金额不足。",
-          "- `Err(Error::ResourceNotEnough)`：未抵押任何资源。"
-        ],
-        "label": "worker_start",
-        "mutates": true,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 4
-        },
-        "selector": "0x452e7782"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "id",
-            "type": {
-              "displayName": [
-                "NodeID"
-              ],
-              "type": 33
-            }
-          }
-        ],
-        "default": false,
-        "docs": [
-          "申请停止 Worker。",
-          "",
-          "Worker 拥有者可以停止运行中的 Worker（status == 1），将状态置为已停止（status == 2）。",
-          "停止后抵押金可通过 `worker_unmortgage` 逐笔解除并退还。",
-          "注意：停止并不自动退还抵押金，需调用方后续手动解除；",
-          "Slash 机制在 Worker 停止后仍可对剩余抵押金执行罚没。",
-          "",
-          "# 调用权限",
-          "仅 Worker 拥有者可调用。",
-          "",
-          "# 参数",
-          "- `id`：要停止的 Worker ID。",
-          "",
-          "# 返回值",
-          "- `Ok(NodeID)`：停止成功，返回 Worker ID。",
-          "- `Err(Error::WorkerNotExist)`：Worker 不存在。",
-          "- `Err(Error::WorkerNotOwnedByCaller)`：调用者不是拥有者。",
-          "- `Err(Error::WorkerStatusNotReady)`：Worker 未处于运行状态（status != 1），无法停止。"
-        ],
-        "label": "worker_stop",
-        "mutates": true,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "Result"
-          ],
-          "type": 50
-        },
-        "selector": "0x110c0a1d"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
             "label": "nodes",
             "type": {
               "displayName": [
                 "Vec"
               ],
-              "type": 53
+              "type": 14
             }
           }
         ],
@@ -1440,7 +260,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 57
+          "type": 27
         },
         "selector": "0x07f71920"
       },
@@ -1466,7 +286,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 60
+          "type": 30
         },
         "selector": "0xc1a85ab6"
       },
@@ -1491,7 +311,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 63
+          "type": 33
         },
         "selector": "0xd66480a2"
       },
@@ -1504,7 +324,7 @@
               "displayName": [
                 "Bytes"
               ],
-              "type": 13
+              "type": 15
             }
           },
           {
@@ -1514,7 +334,7 @@
               "displayName": [
                 "AccountId"
               ],
-              "type": 35
+              "type": 17
             }
           },
           {
@@ -1524,7 +344,7 @@
               "displayName": [
                 "AccountId"
               ],
-              "type": 35
+              "type": 17
             }
           },
           {
@@ -1534,7 +354,7 @@
               "displayName": [
                 "Ip"
               ],
-              "type": 39
+              "type": 23
             }
           },
           {
@@ -1554,7 +374,7 @@
               "displayName": [
                 "Bytes"
               ],
-              "type": 13
+              "type": 15
             }
           }
         ],
@@ -1585,7 +405,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 50
+          "type": 36
         },
         "selector": "0xa95b15c7"
       },
@@ -1598,7 +418,7 @@
               "displayName": [
                 "NodeID"
               ],
-              "type": 33
+              "type": 34
             }
           },
           {
@@ -1608,7 +428,7 @@
               "displayName": [
                 "Bytes"
               ],
-              "type": 13
+              "type": 15
             }
           },
           {
@@ -1618,7 +438,7 @@
               "displayName": [
                 "Ip"
               ],
-              "type": 39
+              "type": 23
             }
           },
           {
@@ -1672,7 +492,7 @@
               "displayName": [
                 "NodeID"
               ],
-              "type": 33
+              "type": 34
             }
           },
           {
@@ -1682,7 +502,7 @@
               "displayName": [
                 "U256"
               ],
-              "type": 26
+              "type": 37
             }
           }
         ],
@@ -1725,7 +545,7 @@
               "displayName": [
                 "NodeID"
               ],
-              "type": 33
+              "type": 34
             }
           }
         ],
@@ -1780,7 +600,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 66
+          "type": 40
         },
         "selector": "0x4ee81d24"
       },
@@ -1793,7 +613,7 @@
               "displayName": [
                 "NodeID"
               ],
-              "type": 33
+              "type": 34
             }
           }
         ],
@@ -1835,7 +655,7 @@
               "displayName": [
                 "NodeID"
               ],
-              "type": 33
+              "type": 34
             }
           }
         ],
@@ -1876,7 +696,7 @@
               "displayName": [
                 "u64"
               ],
-              "type": 19
+              "type": 13
             }
           }
         ],
@@ -1934,7 +754,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 68
+          "type": 42
         },
         "selector": "0xa1262752"
       },
@@ -1947,7 +767,7 @@
               "displayName": [
                 "Bytes"
               ],
-              "type": 13
+              "type": 15
             }
           },
           {
@@ -1957,7 +777,7 @@
               "displayName": [
                 "Bytes"
               ],
-              "type": 13
+              "type": 15
             }
           }
         ],
@@ -1972,7 +792,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 70
+          "type": 44
         },
         "selector": "0x5d2520c5"
       },
@@ -1985,7 +805,7 @@
               "displayName": [
                 "u64"
               ],
-              "type": 19
+              "type": 13
             }
           }
         ],
@@ -2013,7 +833,7 @@
               "displayName": [
                 "u64"
               ],
-              "type": 19
+              "type": 13
             }
           }
         ],
@@ -2028,7 +848,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 73
+          "type": 47
         },
         "selector": "0xe172f7f5"
       },
@@ -2045,7 +865,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 74
+          "type": 48
         },
         "selector": "0x6d2f266f"
       },
@@ -2062,7 +882,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 77
+          "type": 51
         },
         "selector": "0xef58ed57"
       }
@@ -2494,6 +1314,24 @@
       "id": 13,
       "type": {
         "def": {
+          "primitive": "u64"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": {
+        "def": {
+          "sequence": {
+            "type": 13
+          }
+        }
+      }
+    },
+    {
+      "id": 15,
+      "type": {
+        "def": {
           "sequence": {
             "type": 7
           }
@@ -2504,7 +1342,38 @@
       }
     },
     {
-      "id": 14,
+      "id": 16,
+      "type": {
+        "def": {
+          "array": {
+            "len": 32,
+            "type": 7
+          }
+        }
+      }
+    },
+    {
+      "id": 17,
+      "type": {
+        "def": {
+          "composite": {
+            "fields": [
+              {
+                "type": 16,
+                "typeName": "[u8; 32]"
+              }
+            ]
+          }
+        },
+        "path": [
+          "ink_primitives",
+          "types",
+          "AccountId"
+        ]
+      }
+    },
+    {
+      "id": 18,
       "type": {
         "def": {
           "variant": {
@@ -2516,7 +1385,7 @@
               {
                 "fields": [
                   {
-                    "type": 13
+                    "type": 6
                   }
                 ],
                 "index": 1,
@@ -2528,7 +1397,7 @@
         "params": [
           {
             "name": "T",
-            "type": 13
+            "type": 6
           }
         ],
         "path": [
@@ -2537,160 +1406,44 @@
       }
     },
     {
-      "id": 15,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 14
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 3
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 14
-          },
-          {
-            "name": "E",
-            "type": 3
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
-      "id": 16,
-      "type": {
-        "def": {
-          "tuple": [
-            5,
-            13
-          ]
-        }
-      }
-    },
-    {
-      "id": 17,
-      "type": {
-        "def": {
-          "sequence": {
-            "type": 16
-          }
-        }
-      }
-    },
-    {
-      "id": 18,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 17
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 3
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 17
-          },
-          {
-            "name": "E",
-            "type": 3
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
       "id": 19,
       "type": {
         "def": {
-          "primitive": "u64"
-        }
+          "variant": {
+            "variants": [
+              {
+                "index": 0,
+                "name": "None"
+              },
+              {
+                "fields": [
+                  {
+                    "type": 5
+                  }
+                ],
+                "index": 1,
+                "name": "Some"
+              }
+            ]
+          }
+        },
+        "params": [
+          {
+            "name": "T",
+            "type": 5
+          }
+        ],
+        "path": [
+          "Option"
+        ]
       }
     },
     {
       "id": 20,
       "type": {
         "def": {
-          "composite": {
-            "fields": [
-              {
-                "name": "cpu_per",
-                "type": 19,
-                "typeName": "u64"
-              },
-              {
-                "name": "cvm_cpu_per",
-                "type": 19,
-                "typeName": "u64"
-              },
-              {
-                "name": "memory_per",
-                "type": 19,
-                "typeName": "u64"
-              },
-              {
-                "name": "cvm_memory_per",
-                "type": 19,
-                "typeName": "u64"
-              },
-              {
-                "name": "disk_per",
-                "type": 19,
-                "typeName": "u64"
-              },
-              {
-                "name": "gpu_per",
-                "type": 19,
-                "typeName": "u64"
-              }
-            ]
-          }
-        },
-        "path": [
-          "RunPrice"
-        ]
+          "primitive": "u128"
+        }
       }
     },
     {
@@ -2733,145 +1486,13 @@
           "variant": {
             "variants": [
               {
-                "fields": [
-                  {
-                    "type": 21
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 3
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 21
-          },
-          {
-            "name": "E",
-            "type": 3
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
-      "id": 23,
-      "type": {
-        "def": {
-          "array": {
-            "len": 32,
-            "type": 7
-          }
-        }
-      }
-    },
-    {
-      "id": 24,
-      "type": {
-        "def": {
-          "composite": {
-            "fields": [
-              {
-                "type": 23,
-                "typeName": "[u8; 32]"
-              }
-            ]
-          }
-        },
-        "path": [
-          "primitive_types",
-          "H256"
-        ]
-      }
-    },
-    {
-      "id": 25,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 13,
-                    "typeName": "Bytes"
-                  }
-                ],
-                "index": 0,
-                "name": "Native"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 13,
-                    "typeName": "Bytes"
-                  },
-                  {
-                    "type": 24,
-                    "typeName": "H256"
-                  }
-                ],
-                "index": 1,
-                "name": "ERC20"
-              }
-            ]
-          }
-        },
-        "path": [
-          "AssetInfo"
-        ]
-      }
-    },
-    {
-      "id": 26,
-      "type": {
-        "def": {
-          "composite": {}
-        },
-        "path": [
-          "U256"
-        ]
-      }
-    },
-    {
-      "id": 27,
-      "type": {
-        "def": {
-          "tuple": [
-            25,
-            26
-          ]
-        }
-      }
-    },
-    {
-      "id": 28,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
                 "index": 0,
                 "name": "None"
               },
               {
                 "fields": [
                   {
-                    "type": 27
+                    "type": 15
                   }
                 ],
                 "index": 1,
@@ -2883,7 +1504,7 @@
         "params": [
           {
             "name": "T",
-            "type": 27
+            "type": 15
           }
         ],
         "path": [
@@ -2892,7 +1513,110 @@
       }
     },
     {
-      "id": 29,
+      "id": 23,
+      "type": {
+        "def": {
+          "composite": {
+            "fields": [
+              {
+                "name": "ipv4",
+                "type": 19,
+                "typeName": "Option<u32>"
+              },
+              {
+                "name": "ipv6",
+                "type": 21,
+                "typeName": "Option<u128>"
+              },
+              {
+                "name": "domain",
+                "type": 22,
+                "typeName": "Option<Bytes>"
+              }
+            ]
+          }
+        },
+        "path": [
+          "Ip"
+        ]
+      }
+    },
+    {
+      "id": 24,
+      "type": {
+        "def": {
+          "composite": {
+            "fields": [
+              {
+                "name": "name",
+                "type": 15,
+                "typeName": "Bytes"
+              },
+              {
+                "name": "owner",
+                "type": 9,
+                "typeName": "Address"
+              },
+              {
+                "name": "validator_id",
+                "type": 17,
+                "typeName": "AccountId"
+              },
+              {
+                "name": "p2p_id",
+                "type": 17,
+                "typeName": "AccountId"
+              },
+              {
+                "name": "start_block",
+                "type": 6,
+                "typeName": "BlockNumber"
+              },
+              {
+                "name": "terminal_block",
+                "type": 18,
+                "typeName": "Option<BlockNumber>"
+              },
+              {
+                "name": "ip",
+                "type": 23,
+                "typeName": "Ip"
+              },
+              {
+                "name": "port",
+                "type": 5,
+                "typeName": "u32"
+              },
+              {
+                "name": "status",
+                "type": 7,
+                "typeName": "u8"
+              },
+              {
+                "name": "bls",
+                "type": 15,
+                "typeName": "Bytes"
+              }
+            ]
+          }
+        },
+        "path": [
+          "SecretNode"
+        ]
+      }
+    },
+    {
+      "id": 25,
+      "type": {
+        "def": {
+          "sequence": {
+            "type": 24
+          }
+        }
+      }
+    },
+    {
+      "id": 26,
       "type": {
         "def": {
           "variant": {
@@ -2900,7 +1624,7 @@
               {
                 "fields": [
                   {
-                    "type": 28
+                    "type": 25
                   }
                 ],
                 "index": 0,
@@ -2909,7 +1633,7 @@
               {
                 "fields": [
                   {
-                    "type": 3
+                    "type": 1
                   }
                 ],
                 "index": 1,
@@ -2921,11 +1645,11 @@
         "params": [
           {
             "name": "T",
-            "type": 28
+            "type": 25
           },
           {
             "name": "E",
-            "type": 3
+            "type": 1
           }
         ],
         "path": [
@@ -2934,7 +1658,7 @@
       }
     },
     {
-      "id": 30,
+      "id": 27,
       "type": {
         "def": {
           "variant": {
@@ -2976,22 +1700,28 @@
       }
     },
     {
-      "id": 31,
+      "id": 28,
       "type": {
         "def": {
           "tuple": [
-            5,
-            5,
-            5,
-            5,
-            5,
+            13,
             5
           ]
         }
       }
     },
     {
-      "id": 32,
+      "id": 29,
+      "type": {
+        "def": {
+          "sequence": {
+            "type": 28
+          }
+        }
+      }
+    },
+    {
+      "id": 30,
       "type": {
         "def": {
           "variant": {
@@ -2999,7 +1729,7 @@
               {
                 "fields": [
                   {
-                    "type": 31
+                    "type": 29
                   }
                 ],
                 "index": 0,
@@ -3020,7 +1750,7 @@
         "params": [
           {
             "name": "T",
-            "type": 31
+            "type": 29
           },
           {
             "name": "E",
@@ -3033,7 +1763,70 @@
       }
     },
     {
+      "id": 31,
+      "type": {
+        "def": {
+          "tuple": [
+            13,
+            24
+          ]
+        }
+      }
+    },
+    {
+      "id": 32,
+      "type": {
+        "def": {
+          "sequence": {
+            "type": 31
+          }
+        }
+      }
+    },
+    {
       "id": 33,
+      "type": {
+        "def": {
+          "variant": {
+            "variants": [
+              {
+                "fields": [
+                  {
+                    "type": 32
+                  }
+                ],
+                "index": 0,
+                "name": "Ok"
+              },
+              {
+                "fields": [
+                  {
+                    "type": 3
+                  }
+                ],
+                "index": 1,
+                "name": "Err"
+              }
+            ]
+          }
+        },
+        "params": [
+          {
+            "name": "T",
+            "type": 32
+          },
+          {
+            "name": "E",
+            "type": 3
+          }
+        ],
+        "path": [
+          "Result"
+        ]
+      }
+    },
+    {
+      "id": 34,
       "type": {
         "def": {
           "primitive": "u64"
@@ -3044,23 +1837,28 @@
       }
     },
     {
-      "id": 34,
+      "id": 35,
       "type": {
         "def": {
           "variant": {
             "variants": [
               {
+                "fields": [
+                  {
+                    "type": 34
+                  }
+                ],
                 "index": 0,
-                "name": "None"
+                "name": "Ok"
               },
               {
                 "fields": [
                   {
-                    "type": 6
+                    "type": 1
                   }
                 ],
                 "index": 1,
-                "name": "Some"
+                "name": "Err"
               }
             ]
           }
@@ -3068,31 +1866,15 @@
         "params": [
           {
             "name": "T",
-            "type": 6
+            "type": 34
+          },
+          {
+            "name": "E",
+            "type": 1
           }
         ],
         "path": [
-          "Option"
-        ]
-      }
-    },
-    {
-      "id": 35,
-      "type": {
-        "def": {
-          "composite": {
-            "fields": [
-              {
-                "type": 23,
-                "typeName": "[u8; 32]"
-              }
-            ]
-          }
-        },
-        "path": [
-          "ink_primitives",
-          "types",
-          "AccountId"
+          "Result"
         ]
       }
     },
@@ -3103,17 +1885,22 @@
           "variant": {
             "variants": [
               {
+                "fields": [
+                  {
+                    "type": 35
+                  }
+                ],
                 "index": 0,
-                "name": "None"
+                "name": "Ok"
               },
               {
                 "fields": [
                   {
-                    "type": 5
+                    "type": 3
                   }
                 ],
                 "index": 1,
-                "name": "Some"
+                "name": "Err"
               }
             ]
           }
@@ -3121,11 +1908,15 @@
         "params": [
           {
             "name": "T",
-            "type": 5
+            "type": 35
+          },
+          {
+            "name": "E",
+            "type": 3
           }
         ],
         "path": [
-          "Option"
+          "Result"
         ]
       }
     },
@@ -3133,28 +1924,58 @@
       "id": 37,
       "type": {
         "def": {
-          "primitive": "u128"
-        }
+          "composite": {}
+        },
+        "path": [
+          "U256"
+        ]
       }
     },
     {
       "id": 38,
       "type": {
         "def": {
+          "tuple": [
+            13,
+            24,
+            5
+          ]
+        }
+      }
+    },
+    {
+      "id": 39,
+      "type": {
+        "def": {
+          "sequence": {
+            "type": 38
+          }
+        }
+      }
+    },
+    {
+      "id": 40,
+      "type": {
+        "def": {
           "variant": {
             "variants": [
               {
+                "fields": [
+                  {
+                    "type": 39
+                  }
+                ],
                 "index": 0,
-                "name": "None"
+                "name": "Ok"
               },
               {
                 "fields": [
                   {
-                    "type": 37
+                    "type": 3
                   }
                 ],
                 "index": 1,
-                "name": "Some"
+                "name": "Err"
               }
             ]
           }
@@ -3162,109 +1983,15 @@
         "params": [
           {
             "name": "T",
-            "type": 37
+            "type": 39
+          },
+          {
+            "name": "E",
+            "type": 3
           }
         ],
         "path": [
-          "Option"
-        ]
-      }
-    },
-    {
-      "id": 39,
-      "type": {
-        "def": {
-          "composite": {
-            "fields": [
-              {
-                "name": "ipv4",
-                "type": 36,
-                "typeName": "Option<u32>"
-              },
-              {
-                "name": "ipv6",
-                "type": 38,
-                "typeName": "Option<u128>"
-              },
-              {
-                "name": "domain",
-                "type": 14,
-                "typeName": "Option<Bytes>"
-              }
-            ]
-          }
-        },
-        "path": [
-          "Ip"
-        ]
-      }
-    },
-    {
-      "id": 40,
-      "type": {
-        "def": {
-          "composite": {
-            "fields": [
-              {
-                "name": "name",
-                "type": 13,
-                "typeName": "Bytes"
-              },
-              {
-                "name": "owner",
-                "type": 9,
-                "typeName": "Address"
-              },
-              {
-                "name": "level",
-                "type": 7,
-                "typeName": "u8"
-              },
-              {
-                "name": "region_id",
-                "type": 5,
-                "typeName": "u32"
-              },
-              {
-                "name": "start_block",
-                "type": 6,
-                "typeName": "BlockNumber"
-              },
-              {
-                "name": "stop_block",
-                "type": 34,
-                "typeName": "Option<BlockNumber>"
-              },
-              {
-                "name": "terminal_block",
-                "type": 34,
-                "typeName": "Option<BlockNumber>"
-              },
-              {
-                "name": "p2p_id",
-                "type": 35,
-                "typeName": "AccountId"
-              },
-              {
-                "name": "ip",
-                "type": 39,
-                "typeName": "Ip"
-              },
-              {
-                "name": "port",
-                "type": 5,
-                "typeName": "u32"
-              },
-              {
-                "name": "status",
-                "type": 7,
-                "typeName": "u8"
-              }
-            ]
-          }
-        },
-        "path": [
-          "K8sCluster"
+          "Result"
         ]
       }
     },
@@ -3275,17 +2002,22 @@
           "variant": {
             "variants": [
               {
+                "fields": [
+                  {
+                    "type": 39
+                  }
+                ],
                 "index": 0,
-                "name": "None"
+                "name": "Ok"
               },
               {
                 "fields": [
                   {
-                    "type": 40
+                    "type": 1
                   }
                 ],
                 "index": 1,
-                "name": "Some"
+                "name": "Err"
               }
             ]
           }
@@ -3293,11 +2025,15 @@
         "params": [
           {
             "name": "T",
-            "type": 40
+            "type": 39
+          },
+          {
+            "name": "E",
+            "type": 1
           }
         ],
         "path": [
-          "Option"
+          "Result"
         ]
       }
     },
@@ -3350,17 +2086,22 @@
           "variant": {
             "variants": [
               {
+                "fields": [
+                  {
+                    "type": 13
+                  }
+                ],
                 "index": 0,
-                "name": "None"
+                "name": "Ok"
               },
               {
                 "fields": [
                   {
-                    "type": 19
+                    "type": 1
                   }
                 ],
                 "index": 1,
-                "name": "Some"
+                "name": "Err"
               }
             ]
           }
@@ -3368,11 +2109,15 @@
         "params": [
           {
             "name": "T",
-            "type": 19
+            "type": 13
+          },
+          {
+            "name": "E",
+            "type": 1
           }
         ],
         "path": [
-          "Option"
+          "Result"
         ]
       }
     },
@@ -3380,33 +2125,12 @@
       "id": 44,
       "type": {
         "def": {
-          "tuple": [
-            19,
-            40
-          ]
-        }
-      }
-    },
-    {
-      "id": 45,
-      "type": {
-        "def": {
-          "sequence": {
-            "type": 44
-          }
-        }
-      }
-    },
-    {
-      "id": 46,
-      "type": {
-        "def": {
           "variant": {
             "variants": [
               {
                 "fields": [
                   {
-                    "type": 45
+                    "type": 43
                   }
                 ],
                 "index": 0,
@@ -3427,7 +2151,7 @@
         "params": [
           {
             "name": "T",
-            "type": 45
+            "type": 43
           },
           {
             "name": "E",
@@ -3440,7 +2164,31 @@
       }
     },
     {
-      "id": 47,
+      "id": 45,
+      "type": {
+        "def": {
+          "composite": {
+            "fields": [
+              {
+                "name": "signer",
+                "type": 15,
+                "typeName": "Bytes"
+              },
+              {
+                "name": "signature",
+                "type": 15,
+                "typeName": "Bytes"
+              }
+            ]
+          }
+        },
+        "path": [
+          "CodeVersion"
+        ]
+      }
+    },
+    {
+      "id": 46,
       "type": {
         "def": {
           "variant": {
@@ -3452,7 +2200,7 @@
               {
                 "fields": [
                   {
-                    "type": 44
+                    "type": 45
                   }
                 ],
                 "index": 1,
@@ -3464,7 +2212,7 @@
         "params": [
           {
             "name": "T",
-            "type": 44
+            "type": 45
           }
         ],
         "path": [
@@ -3473,7 +2221,7 @@
       }
     },
     {
-      "id": 48,
+      "id": 47,
       "type": {
         "def": {
           "variant": {
@@ -3481,7 +2229,7 @@
               {
                 "fields": [
                   {
-                    "type": 47
+                    "type": 46
                   }
                 ],
                 "index": 0,
@@ -3502,7 +2250,49 @@
         "params": [
           {
             "name": "T",
-            "type": 47
+            "type": 46
+          },
+          {
+            "name": "E",
+            "type": 3
+          }
+        ],
+        "path": [
+          "Result"
+        ]
+      }
+    },
+    {
+      "id": 48,
+      "type": {
+        "def": {
+          "variant": {
+            "variants": [
+              {
+                "fields": [
+                  {
+                    "type": 13
+                  }
+                ],
+                "index": 0,
+                "name": "Ok"
+              },
+              {
+                "fields": [
+                  {
+                    "type": 3
+                  }
+                ],
+                "index": 1,
+                "name": "Err"
+              }
+            ]
+          }
+        },
+        "params": [
+          {
+            "name": "T",
+            "type": 13
           },
           {
             "name": "E",
@@ -3518,84 +2308,21 @@
       "id": 49,
       "type": {
         "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 33
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 1
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 33
-          },
-          {
-            "name": "E",
-            "type": 1
-          }
-        ],
-        "path": [
-          "Result"
-        ]
+          "tuple": [
+            13,
+            45
+          ]
+        }
       }
     },
     {
       "id": 50,
       "type": {
         "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 49
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 3
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
+          "sequence": {
             "type": 49
-          },
-          {
-            "name": "E",
-            "type": 3
           }
-        ],
-        "path": [
-          "Result"
-        ]
+        }
       }
     },
     {
@@ -3607,7 +2334,7 @@
               {
                 "fields": [
                   {
-                    "type": 5
+                    "type": 50
                   }
                 ],
                 "index": 0,
@@ -3616,7 +2343,7 @@
               {
                 "fields": [
                   {
-                    "type": 1
+                    "type": 3
                   }
                 ],
                 "index": 1,
@@ -3628,11 +2355,11 @@
         "params": [
           {
             "name": "T",
-            "type": 5
+            "type": 50
           },
           {
             "name": "E",
-            "type": 1
+            "type": 3
           }
         ],
         "path": [
@@ -3644,782 +2371,10 @@
       "id": 52,
       "type": {
         "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 51
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 3
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 51
-          },
-          {
-            "name": "E",
-            "type": 3
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
-      "id": 53,
-      "type": {
-        "def": {
-          "sequence": {
-            "type": 19
-          }
-        }
-      }
-    },
-    {
-      "id": 54,
-      "type": {
-        "def": {
           "composite": {
             "fields": [
               {
-                "name": "name",
-                "type": 13,
-                "typeName": "Bytes"
-              },
-              {
-                "name": "owner",
-                "type": 9,
-                "typeName": "Address"
-              },
-              {
-                "name": "validator_id",
-                "type": 35,
-                "typeName": "AccountId"
-              },
-              {
-                "name": "p2p_id",
-                "type": 35,
-                "typeName": "AccountId"
-              },
-              {
-                "name": "start_block",
-                "type": 6,
-                "typeName": "BlockNumber"
-              },
-              {
-                "name": "terminal_block",
-                "type": 34,
-                "typeName": "Option<BlockNumber>"
-              },
-              {
-                "name": "ip",
-                "type": 39,
-                "typeName": "Ip"
-              },
-              {
-                "name": "port",
-                "type": 5,
-                "typeName": "u32"
-              },
-              {
-                "name": "status",
-                "type": 7,
-                "typeName": "u8"
-              },
-              {
-                "name": "bls",
-                "type": 13,
-                "typeName": "Bytes"
-              }
-            ]
-          }
-        },
-        "path": [
-          "SecretNode"
-        ]
-      }
-    },
-    {
-      "id": 55,
-      "type": {
-        "def": {
-          "sequence": {
-            "type": 54
-          }
-        }
-      }
-    },
-    {
-      "id": 56,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 55
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 1
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 55
-          },
-          {
-            "name": "E",
-            "type": 1
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
-      "id": 57,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 56
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 3
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 56
-          },
-          {
-            "name": "E",
-            "type": 3
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
-      "id": 58,
-      "type": {
-        "def": {
-          "tuple": [
-            19,
-            5
-          ]
-        }
-      }
-    },
-    {
-      "id": 59,
-      "type": {
-        "def": {
-          "sequence": {
-            "type": 58
-          }
-        }
-      }
-    },
-    {
-      "id": 60,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 59
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 3
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 59
-          },
-          {
-            "name": "E",
-            "type": 3
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
-      "id": 61,
-      "type": {
-        "def": {
-          "tuple": [
-            19,
-            54
-          ]
-        }
-      }
-    },
-    {
-      "id": 62,
-      "type": {
-        "def": {
-          "sequence": {
-            "type": 61
-          }
-        }
-      }
-    },
-    {
-      "id": 63,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 62
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 3
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 62
-          },
-          {
-            "name": "E",
-            "type": 3
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
-      "id": 64,
-      "type": {
-        "def": {
-          "tuple": [
-            19,
-            54,
-            5
-          ]
-        }
-      }
-    },
-    {
-      "id": 65,
-      "type": {
-        "def": {
-          "sequence": {
-            "type": 64
-          }
-        }
-      }
-    },
-    {
-      "id": 66,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 65
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 3
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 65
-          },
-          {
-            "name": "E",
-            "type": 3
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
-      "id": 67,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 65
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 1
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 65
-          },
-          {
-            "name": "E",
-            "type": 1
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
-      "id": 68,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 67
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 3
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 67
-          },
-          {
-            "name": "E",
-            "type": 3
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
-      "id": 69,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 19
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 1
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 19
-          },
-          {
-            "name": "E",
-            "type": 1
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
-      "id": 70,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 69
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 3
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 69
-          },
-          {
-            "name": "E",
-            "type": 3
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
-      "id": 71,
-      "type": {
-        "def": {
-          "composite": {
-            "fields": [
-              {
-                "name": "signer",
-                "type": 13,
-                "typeName": "Bytes"
-              },
-              {
-                "name": "signature",
-                "type": 13,
-                "typeName": "Bytes"
-              }
-            ]
-          }
-        },
-        "path": [
-          "CodeVersion"
-        ]
-      }
-    },
-    {
-      "id": 72,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "index": 0,
-                "name": "None"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 71
-                  }
-                ],
-                "index": 1,
-                "name": "Some"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 71
-          }
-        ],
-        "path": [
-          "Option"
-        ]
-      }
-    },
-    {
-      "id": 73,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 72
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 3
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 72
-          },
-          {
-            "name": "E",
-            "type": 3
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
-      "id": 74,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 19
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 3
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 19
-          },
-          {
-            "name": "E",
-            "type": 3
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
-      "id": 75,
-      "type": {
-        "def": {
-          "tuple": [
-            19,
-            71
-          ]
-        }
-      }
-    },
-    {
-      "id": 76,
-      "type": {
-        "def": {
-          "sequence": {
-            "type": 75
-          }
-        }
-      }
-    },
-    {
-      "id": 77,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 76
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 3
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 76
-          },
-          {
-            "name": "E",
-            "type": 3
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
-      "id": 78,
-      "type": {
-        "def": {
-          "composite": {
-            "fields": [
-              {
-                "type": 23,
+                "type": 16,
                 "typeName": "[u8; 32]"
               }
             ]

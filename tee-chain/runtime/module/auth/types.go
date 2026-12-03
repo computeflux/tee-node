@@ -40,11 +40,14 @@ type RecoveryRequest struct {
 	ExpiresAt    uint64
 }
 
-// AuthConfig 认证服务配置（链上存储，仅 AuthSecret 可查询）
+// AuthConfig 认证服务配置（链上存储，仅 AuthSecret 可查询）。
+//
+// 注意：这里**不存** JWTSecret / SeedSecret。种子密钥由链下生成后用创世世代
+// DKG 群公钥门限加密，密文存于 `seed`（AuthSeedStore）；各节点凑齐门限份额
+// 重加密后重建 seed，再派生各密钥域（见 pkg/services/auth/seed_derive.go 与
+// docs/auth/auth-seed-management-plan.md）。共识路径不产生任何随机。
 // scale-codec-gen:generate
 type AuthConfig struct {
-	JWTSecret           string `json:"jwt_secret"`
-	SeedSecret          string `json:"seed_secret"`
 	SMTPHost            string `json:"smtp_host"`
 	SMTPPort            uint32 `json:"smtp_port"`
 	SMTPUser            string `json:"smtp_user"`
@@ -63,4 +66,14 @@ type AuthConfig struct {
 	TwitterClientID     string `json:"twitter_client_id"`
 	TwitterClientSecret string `json:"twitter_client_secret"`
 	TwitterRedirectURL  string `json:"twitter_redirect_url"`
+}
+
+// AuthSeedStore 门限密封的 auth seed（链上只存密文 + seedCheck，明文 seed
+// 永不落链）。字段无 json tag，scale-codec-gen 用字段名本身作为前缀（与
+// UserInfo 等一致）。
+// scale-codec-gen:generate
+type AuthSeedStore struct {
+	RawEncCmt  []byte   // EncryptSecret 的 Schnorr 承诺 (rG)
+	RawEncScrt [][]byte // EncryptSecret 的加密密钥切片 (rsG + K)
+	SeedCheck  []byte   // blake2b-256(label || seed)，解密后校验
 }

@@ -41,21 +41,16 @@ func StreamGeminiResponseToOpenAI(r io.Reader, w io.Writer) (*schemas.BifrostLLM
 			return nil, fmt.Errorf("parse gemini stream event: %w", err)
 		}
 
-		chunk, bifrostErr, isLastChunk := evt.ToBifrostChatCompletionStream(state)
+		chunk, bifrostErr, _ := evt.ToBifrostChatCompletionStream(state)
 		if bifrostErr != nil {
 			return nil, fmt.Errorf("convert gemini stream event: %v", bifrostErr)
-		}
-		if chunk == nil && !isLastChunk {
-			continue
 		}
 		if chunk == nil {
 			continue
 		}
-
 		if chunk.Usage != nil {
 			usage = chunk.Usage
 		}
-
 		if err := writeBifrostStreamChunkToOpenAI(w, flusher, chunk); err != nil {
 			return nil, err
 		}

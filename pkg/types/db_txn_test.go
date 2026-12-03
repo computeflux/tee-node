@@ -19,6 +19,64 @@ func setupTxnTest(t *testing.T) *Txn {
 	return SECRET_DB.NewTransaction()
 }
 
+func TestTxn_TrackedWrites(t *testing.T) {
+	setupTxnTest(t) // sets SECRET_DB
+
+	// Untracked transactions do not capture writes.
+	plain := SECRET_DB.NewTransaction()
+	require.NoError(t, plain.Set([]byte("a"), []byte("1")))
+	assert.Nil(t, plain.Writes())
+	require.NoError(t, plain.Rollback())
+
+	tx := SECRET_DB.NewTrackedTransaction()
+	require.NoError(t, tx.Set([]byte("b"), []byte("2")))
+	require.NoError(t, tx.Set([]byte("a"), []byte("1")))
+	require.NoError(t, tx.Set([]byte("a"), []byte("3"))) // last write wins
+	require.NoError(t, tx.Delete([]byte("b")))
+	require.NoError(t, tx.Delete([]byte("missing")))
+
+	ops := tx.Writes()
+	require.Len(t, ops, 3)
+
+	assert.Equal(t, "a", string(ops[0].Key))
+	assert.False(t, ops[0].Delete)
+	assert.Equal(t, "3", string(ops[0].Value))
+
+	assert.Equal(t, "b", string(ops[1].Key))
+	assert.True(t, ops[1].Delete)
+	assert.Nil(t, ops[1].Value)
+
+	assert.Equal(t, "missing", string(ops[2].Key))
+	assert.True(t, ops[2].Delete)
+
+	require.NoError(t, tx.Rollback())
+}
+
+func TestTxn_InternalWritesNotTracked(t *testing.T) {
+	setupTxnTest(t)
+
+	tx := SECRET_DB.NewTrackedTransaction()
+	defer tx.Rollback()
+
+	key := []byte(TrieInternalPrefix + "node_test")
+	require.NoError(t, tx.SetInternal(key, []byte("encoding")))
+	assert.Empty(t, tx.Writes(), "internal writes must not be tracked")
+
+	got, err := tx.GetInternal(key)
+	require.NoError(t, err)
+	assert.Equal(t, "encoding", string(got))
+
+	// Even a regular Set on the internal prefix must not be tracked, as a
+	// defensive measure against leaks into the consensus changeset.
+	require.NoError(t, tx.Set([]byte(TrieInternalPrefix+"node_regular"), []byte("x")))
+	assert.Empty(t, tx.Writes())
+
+	require.NoError(t, tx.DeleteInternal(key))
+	got, err = tx.GetInternal(key)
+	require.NoError(t, err)
+	assert.Nil(t, got)
+}
+
 // ── Set / Get / Delete ─────────────────────────────────────
 
 func TestTxn_SetGet(t *testing.T) {
@@ -374,4 +432,14 @@ func TestTxn_TxnGetCodec_NotFound(t *testing.T) {
 	result, err := TxnGetCodec[uint64](tx, "ns", "missing")
 	require.NoError(t, err)
 	assert.Nil(t, result)
+}
+
+// comboKey 的命名空间规则：空命名空间表示 key 已全限定（如 `_contract___g_epoch`、
+// `call_nonce:…`），原样使用；这是「共识 key 统一在 `_contract_` 前缀下、节点本地缓存
+// 各自命名空间」约定（见 tee-chain/state_root.go）的底层支撑。
+func TestComboKey_FullyQualifiedKeys(t *testing.T) {
+	assert.Equal(t, "_contract___g_epoch", comboKey("_contract___g", "epoch"))
+	assert.Equal(t, "_contract___g_tx_sync_transaction_1", comboKey("", "_contract___g_tx_sync_transaction_1"))
+	assert.Equal(t, "call_nonce:0:abcd", comboKey("", "call_nonce:0:abcd"))
+	assert.Equal(t, "G_partial_sig_1", comboKey("G", "partial_sig_1"))
 }

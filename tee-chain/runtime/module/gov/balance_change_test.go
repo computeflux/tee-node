@@ -33,7 +33,7 @@ func enableTransfer(t *testing.T, rt *testutil.MockRuntime) {
 	t.Helper()
 	b, err := store.ScaleEncode(true)
 	require.NoError(t, err)
-	require.NoError(t, rt.Txn.Set(store.ComboNamespaceKey("gov", "transfer_enabled"), b))
+	require.NoError(t, rt.Txn.Set(store.ComboNamespaceKey("_contract_gov", "transfer_enabled"), b))
 }
 
 // ── balance_change 事件 ──────────────────────────────────
@@ -106,7 +106,7 @@ func TestGov_BalanceChange_TransferFrom(t *testing.T) {
 	require.NoError(t, err)
 	keyBytes, err := store.ScaleEncode(allowanceKey(alice, charlie))
 	require.NoError(t, err)
-	require.NoError(t, rt.Txn.Set(store.ComboNamespaceKey("gov", "allowance_"+hex.EncodeToString(keyBytes)), allowance))
+	require.NoError(t, rt.Txn.Set(store.ComboNamespaceKey("_contract_gov", "allowance_"+hex.EncodeToString(keyBytes)), allowance))
 
 	rt.Caller = charlie
 	require.NoError(t, GovMutation{*gov}.TransferFrom(alice, bob, store.NewU256(big.NewInt(200))))

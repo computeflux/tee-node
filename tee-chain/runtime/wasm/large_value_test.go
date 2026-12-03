@@ -10,6 +10,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// systemRuntime 让 gov.migration 等系统调用通过 CallbySystem 校验。
+type systemRuntime struct {
+	*testRuntime
+}
+
+func (r *systemRuntime) CallbySystem() bool { return true }
+
 // TestRuntimeUpgradeLargeWasmViaWasm 回归：共享缓冲区扩大后，包含 ~1MB WASM
 // 的整个 PendingRuntimeUpgrade 能经 WASM 路径完整写入并读回。
 // 旧 256KB 缓冲区会静默截断 value，链上 WASM gunzip 报 unexpected EOF。
@@ -48,7 +55,7 @@ func TestRuntimeUpgradeLargeWasmViaWasm(t *testing.T) {
 	}, api))
 
 	// 写入必须完整：长度和内容都要一致（旧缓冲会截断）
-	raw, err := txn.Get([]byte("gov_runtime_meta_1"))
+	raw, err := txn.Get([]byte("_contract_gov_runtime_meta_1"))
 	require.NoError(t, err)
 	require.Equal(t, len(payload), len(raw))
 

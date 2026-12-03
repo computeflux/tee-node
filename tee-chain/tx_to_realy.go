@@ -43,7 +43,7 @@ func (s *TeeChain) submitSyncTxEnd(chainId uint32, ids []uint64, isSeccseed bool
 
 func saveCallIds(txIndex int64, chainId uint32, ids []uint64) error {
 	baseKey := TxIndexPrefix + fmt.Sprint(txIndex) + "_" + fmt.Sprint(chainId)
-	if err := store.DBSetJson(store.SECRET_DB, GLOABL_STATE, baseKey+TxIndexHubCallsSuffix, &hubCallsByIdsStore{Ids: ids}); err != nil {
+	if err := store.DBSetJson(store.SECRET_DB, "G", baseKey+TxIndexHubCallsSuffix, &hubCallsByIdsStore{Ids: ids}); err != nil {
 		return errors.Wrap(err, "Set tx hubcalls error")
 	}
 	return nil
@@ -52,7 +52,7 @@ func saveCallIds(txIndex int64, chainId uint32, ids []uint64) error {
 // loadHubCallIds 从 tx_index 存储中恢复 hub call IDs
 func loadHubCallIds(txIndex int64, chainId uint32) ([]uint64, error) {
 	baseKey := TxIndexPrefix + fmt.Sprint(txIndex) + "_" + fmt.Sprint(chainId)
-	stored, err := store.DBGetJson[hubCallsByIdsStore](store.SECRET_DB, GLOABL_STATE, baseKey+TxIndexHubCallsSuffix)
+	stored, err := store.DBGetJson[hubCallsByIdsStore](store.SECRET_DB, "G", baseKey+TxIndexHubCallsSuffix)
 	if err != nil || stored == nil {
 		return nil, err
 	}
@@ -79,7 +79,7 @@ func saveBatchCall(txIndex int64, chainId uint32, call *chaintypes.ChainCall) er
 		return errors.Wrap(err, "saveBatchCall codec error")
 	}
 
-	if err := store.SECRET_DB.SetKey(GLOABL_STATE, baseKey+TxIndexCallSuffix, bt); err != nil {
+	if err := store.SECRET_DB.SetKey("G", baseKey+TxIndexCallSuffix, bt); err != nil {
 		return errors.Wrap(err, "saveBatchCall db error")
 	}
 
@@ -89,7 +89,7 @@ func saveBatchCall(txIndex int64, chainId uint32, call *chaintypes.ChainCall) er
 // loadStoredCall 从 tx_index 存储中加载已构造的 ChainCall（回退路径）
 func loadBatchCall(txIndex int64, chainId uint32) (*chaintypes.ChainCall, error) {
 	baseKey := TxIndexPrefix + fmt.Sprint(txIndex) + "_" + fmt.Sprint(chainId)
-	bt, err := store.SECRET_DB.GetKey(GLOABL_STATE, baseKey+TxIndexCallSuffix)
+	bt, err := store.SECRET_DB.GetKey("G", baseKey+TxIndexCallSuffix)
 	if err != nil {
 		return nil, errors.New("stored call not found")
 	}
@@ -160,7 +160,7 @@ func IsHubSyncRuning() bool {
 }
 
 func isHubSyncRuningForChain(chainId uint32) bool {
-	tx, err := store.DBGetJson[AsyncBatchState](store.SECRET_DB, GLOABL_STATE, hubSyncIndexKey(chainId))
+	tx, err := store.DBGetJson[AsyncBatchState](store.SECRET_DB, "", "_contract___g_"+hubSyncIndexKey(chainId))
 	if err != nil {
 		LogWithTime("IsHubSyncRuning get error: " + err.Error())
 		return false
@@ -172,12 +172,14 @@ func isHubSyncRuningForChain(chainId uint32) bool {
 }
 
 // HubSyncStep2 标记同步批次已开始。
-func HubSyncStep2(chainId uint32, ids []uint64, txn *store.Txn) error {
+// blockTime 为当前区块时间（秒）。涨落不定的 time.Now() 会让同一区块在不同节点
+// 写入不同的 LastSync，导致状态分歧；必须使用区块时间。
+func HubSyncStep2(chainId uint32, ids []uint64, txn *store.Txn, blockTime int64) error {
 	if len(ids) == 0 {
 		return errors.New("HubSyncStep2: empty ids")
 	}
 
-	tx, err := store.TxnGetJson[AsyncBatchState](txn, store.ComboNamespaceKey(GLOABL_STATE, hubSyncIndexKey(chainId)))
+	tx, err := store.TxnGetJson[AsyncBatchState](txn, store.ComboNamespaceKey("", "_contract___g_"+hubSyncIndexKey(chainId)))
 	if err != nil {
 		return err
 	}
@@ -187,17 +189,18 @@ func HubSyncStep2(chainId uint32, ids []uint64, txn *store.Txn) error {
 
 	// 标记同步开始：isHubSyncRuningForChain 依赖 LastSync 判断“同步进行中”，
 	// 若不设置，其他 proposer 会对同一批 batch 重复发起 SyncTxStart（重复聚合/提交）。
-	tx.LastSync = time.Now().Unix()
-	return store.TxnSetJson(txn, store.ComboNamespaceKey(GLOABL_STATE, hubSyncIndexKey(chainId)), tx)
+	tx.LastSync = blockTime
+	return store.TxnSetJson(txn, store.ComboNamespaceKey("", "_contract___g_"+hubSyncIndexKey(chainId)), tx)
 }
 
 // HubSyncEnd 标记同步批次已结束。
-func HubSyncEnd(chainId uint32, ids []uint64, isSeccseed bool, txn *store.Txn) error {
+// blockTime 为当前区块时间（秒），保证各节点写入的 LastSync 一致。
+func HubSyncEnd(chainId uint32, ids []uint64, isSeccseed bool, txn *store.Txn, blockTime int64) error {
 	if len(ids) == 0 {
 		return errors.New("HubSyncEnd: empty ids")
 	}
 
-	tx, err := store.TxnGetJson[AsyncBatchState](txn, store.ComboNamespaceKey(GLOABL_STATE, hubSyncIndexKey(chainId)))
+	tx, err := store.TxnGetJson[AsyncBatchState](txn, store.ComboNamespaceKey("", "_contract___g_"+hubSyncIndexKey(chainId)))
 	if err != nil {
 		return err
 	}
@@ -209,9 +212,9 @@ func HubSyncEnd(chainId uint32, ids []uint64, isSeccseed bool, txn *store.Txn) e
 		tx.LastSync = 0
 	} else {
 		// 失败 60 秒后重新尝试
-		tx.LastSync = time.Now().Unix() - 300
+		tx.LastSync = blockTime - 300
 	}
-	return store.TxnSetJson(txn, store.ComboNamespaceKey(GLOABL_STATE, hubSyncIndexKey(chainId)), tx)
+	return store.TxnSetJson(txn, store.ComboNamespaceKey("", "_contract___g_"+hubSyncIndexKey(chainId)), tx)
 }
 
 // ── targetSync: 检测待同步交易并触发共识 ──────────────────────────

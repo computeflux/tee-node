@@ -31,6 +31,8 @@
 - [`chain/relay-design.md`](chain/relay-design.md) — 主链→侧链 Relay 同步
 - [`chain/tee-tx-retry-design.md`](chain/tee-tx-retry-design.md) — 交易失败重试机制
 - [`chain/unified-tx-design.md`](chain/unified-tx-design.md) — 统一交易设计
+- [`chain/state-trie-persistence-plan.md`](chain/state-trie-persistence-plan.md) — 状态 Trie 持久化 + GC + Proof 校验实施计划（规划中）
+- [`chain/state-key-inventory.md`](chain/state-key-inventory.md) — **系统 State 地图**：全部存储键清单，共识状态（进状态根，多节点同步）vs 节点本地（缓存/会话/队列，不同步）与判定标准
 
 ### 合约与 WASM
 - [`contracts/contract-storage-design.md`](contracts/contract-storage-design.md) — 合约存储分层设计
@@ -50,6 +52,7 @@
 
 ### 认证
 - [`auth/unified-auth-design.md`](auth/unified-auth-design.md) — 统一鉴权设计
+- [`auth/auth-seed-management-plan.md`](auth/auth-seed-management-plan.md) — Auth 密钥改造方案：DKG 门限密封 seed + 密钥职责拆分（JWTSecret → KeyWrapSecret）
 
 ### 安全与启动门控（新）
 - [`designs/tee-dkg-storage-key/module-feature-design.md`](designs/tee-dkg-storage-key/module-feature-design.md) — TEE + DKG 模块与功能点总设计方案

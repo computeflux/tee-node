@@ -20,13 +20,14 @@ import (
 )
 
 // setupAuthTest 初始化内存数据库和认证服务，返回 resolver 和 cleanup 函数
-func setupAuthTest(t *testing.T, seedSecret string) (*Resolver, func()) {
+// seedHex 是固定 seed 的 hex（service 层缓存直接接收派生后的密钥）。
+func setupAuthTest(t *testing.T, seedHex string) (*Resolver, func()) {
 	db, err := types.NewDBWithPath(t.TempDir())
 	require.NoError(t, err)
 
 	auth.SetCachedConfigForTest(&auth.AuthConfig{
-		SeedSecret: seedSecret,
-		JWTSecret:  "test-jwt-secret",
+		SeedSecret:    seedHex,
+		KeyWrapSecret: "test-keywrap-secret",
 	})
 
 	walletSvc := wallet.NewWalletService(&teechain.TeeChain{})
@@ -103,7 +104,7 @@ func TestVerifyOtp_ExistingUser_KeepsAddress(t *testing.T) {
 }
 
 func TestVerifyOtp_CrossNodeConsistency(t *testing.T) {
-	// 节点 A：固定 SeedSecret
+	// 节点 A：固定派生密钥（seed）
 	resolverA, cleanupA := setupAuthTest(t, "test-seed-secret-node-a")
 	defer cleanupA()
 
@@ -117,11 +118,11 @@ func TestVerifyOtp_CrossNodeConsistency(t *testing.T) {
 	addrA := respA.Address
 	require.NotEmpty(t, addrA)
 
-	// 模拟节点 B：不同的 SeedSecret（模拟不同节点配置）
+	// 模拟节点 B：不同的 seed 派生密钥（模拟不同节点配置）
 	// 但共享同一个本地存储（模拟链上同步后回读到本地）
 	auth.SetCachedConfigForTest(&auth.AuthConfig{
-		SeedSecret: "test-seed-secret-node-b",
-		JWTSecret:  "test-jwt-secret",
+		SeedSecret:    "test-seed-secret-node-b",
+		KeyWrapSecret: "test-keywrap-secret",
 	})
 	otpCtxB, otpCancelB := context.WithCancel(context.Background())
 	defer otpCancelB()
@@ -132,16 +133,16 @@ func TestVerifyOtp_CrossNodeConsistency(t *testing.T) {
 	}
 
 	// 在节点 B 登录：由于本地存储已有记录，应使用已有地址，
-	// 而不是用 node-b 的 SeedSecret 重新派生
+	// 而不是用 node-b 的派生密钥重新派生
 	otp2, _ := resolverB.OTPSvc.Generate(email, clientID)
 	mB := &mutationResolver{Resolver: resolverB}
 	respB, err := mB.VerifyOtp(context.Background(), email, otp2, clientID)
 	require.NoError(t, err)
 	require.True(t, respB.Success)
 	assert.Equal(t, addrA, respB.Address,
-		"跨节点登录时，若存储中已有地址记录，应保持一致，不因 SeedSecret 不同而变更")
+		"跨节点登录时，若存储中已有地址记录，应保持一致，不因派生密钥不同而变更")
 
-	// 验证：如果不用已有地址，node-b 的 SeedSecret 会派生不同地址
+	// 验证：如果不用已有地址，node-b 的派生密钥会派生不同地址
 	addrIfReDerived := resolverB.WalletSvc.DeriveAddress(email)
 	assert.NotEqual(t, addrA, addrIfReDerived,
 		"不同 SeedSecret 确实会派生不同地址，证明修复是必要的")
@@ -163,7 +164,7 @@ func TestSocialLogin_AddressConsistency(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "0xOAuthAddress123", user.Address)
 
-	// 若尝试重新派生，地址会不同（因为 SeedSecret 派生逻辑不同）
+	// 若尝试重新派生，地址会不同（因为派生密钥不同）
 	derivedAddr := resolver.WalletSvc.DeriveAddress(email)
 	assert.NotEqual(t, "0xOAuthAddress123", derivedAddr,
 		"证明直接派生会生成不同地址，从而强调存储已有地址的重要性")

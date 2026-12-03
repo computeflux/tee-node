@@ -62,6 +62,10 @@ func toAbciEvents(events []store.Event) []abci.Event {
 func (app *TeeChain) FinalizeTx(txs [][]byte, txn *dbstore.Txn, height int64, ts time.Time, proposer []byte) ([]*abci.ExecTxResult, error) {
 	res := []*abci.ExecTxResult{}
 
+	// The state trie is not touched here. FinalizeBlock applies the whole
+	// block's write set at once and derives the root incrementally (see
+	// applyBlockWrites / VerifyStateRoot).
+
 	for _, txbt := range txs {
 		tx := new(model.Tx)
 		err := protoio.Unmarshal(txbt, tx)
@@ -81,7 +85,7 @@ func (app *TeeChain) FinalizeTx(txs [][]byte, txn *dbstore.Txn, height int64, ts
 		case *model.SysCall_Empty:
 			LogWithTime("📭 Empty TX:", p.Empty)
 		case *model.SysCall_EpochStart:
-			err := app.SetEpochStatus(p.EpochStart)
+			err := TxnSetEpochStatus(txn, p.EpochStart)
 			if err != nil {
 				return nil, err
 			}
@@ -91,7 +95,7 @@ func (app *TeeChain) FinalizeTx(txs [][]byte, txn *dbstore.Txn, height int64, ts
 			if err != nil {
 				return nil, err
 			}
-			err = app.SetEpochStatus(0)
+			err = TxnSetEpochStatus(txn, 0)
 			if err != nil {
 				return nil, err
 			}
@@ -106,7 +110,7 @@ func (app *TeeChain) FinalizeTx(txs [][]byte, txn *dbstore.Txn, height int64, ts
 				return nil, errors.Wrap(err, "delete sigs at sync tx start")
 			}
 
-			err = HubSyncStep2(p.SyncTxStart.ChainId, p.SyncTxStart.Ids, txn)
+			err = HubSyncStep2(p.SyncTxStart.ChainId, p.SyncTxStart.Ids, txn, ts.Unix())
 			if err != nil {
 				return nil, err
 			}
@@ -122,7 +126,7 @@ func (app *TeeChain) FinalizeTx(txs [][]byte, txn *dbstore.Txn, height int64, ts
 				}
 			}
 		case *model.SysCall_SyncTxEnd:
-			err = HubSyncEnd(p.SyncTxEnd.ChainId, p.SyncTxEnd.Ids, p.SyncTxEnd.IsSeccseed, txn)
+			err = HubSyncEnd(p.SyncTxEnd.ChainId, p.SyncTxEnd.Ids, p.SyncTxEnd.IsSeccseed, txn, ts.Unix())
 			if err != nil {
 				return nil, err
 			}
@@ -224,7 +228,10 @@ func (app *TeeChain) FinalizeTx(txs [][]byte, txn *dbstore.Txn, height int64, ts
 			return nil, errors.New("invalid tx type")
 		}
 
-		res = append(res, &abci.ExecTxResult{Code: uint32(abci.CodeTypeOK), Events: txEvents})
+		res = append(res, &abci.ExecTxResult{
+			Code:   uint32(abci.CodeTypeOK),
+			Events: txEvents,
+		})
 	}
 
 	// 同步链上运行时版本状态（合约已通过 RuntimeUpgrade 完成版本管理）

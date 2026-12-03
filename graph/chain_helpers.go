@@ -13,6 +13,7 @@ import (
 	"github.com/computeflux/tee-provider/pkg/model/protoio"
 	dbstore "github.com/computeflux/tee-provider/pkg/types"
 	"github.com/computeflux/tee-provider/pkg/types/crypto"
+	teechain "github.com/computeflux/tee-provider/tee-chain"
 	"github.com/computeflux/tee-provider/tee-chain/relay"
 	ethcrypto "github.com/ethereum/go-ethereum/crypto"
 )
@@ -130,15 +131,15 @@ func evmCallerToAddress(caller []byte) string {
 
 // countAddressKeys 统计曾发起过交易的地址数。
 //
-// 每个发起过交易的地址在 SECRET_DB 中会有一条 `call_nonce:{type}:{hex}` 的
-// nonce 记录（FinalizeTx 提交时写入），因此按 `call_nonce:` 前缀计数即得
+// 每个发起过交易的地址在 SECRET_DB 中会有一条 `_contract___nonce:{type}:{hex}` 的
+// nonce 记录（FinalizeTx 提交时写入），因此按 `_contract___nonce:` 前缀计数即得
 // 去重后的地址数。DB 未就绪时返回 0（前端兜底展示）。
 func countAddressKeys() int {
 	db := dbstore.SECRET_DB
 	if db == nil {
 		return 0
 	}
-	prefix := []byte("call_nonce:")
+	prefix := []byte(teechain.GetCallerNonceKeyPrefix())
 	iter, err := db.NewIter(&pebble.IterOptions{
 		LowerBound: prefix,
 		UpperBound: prefixUpperBound(prefix),

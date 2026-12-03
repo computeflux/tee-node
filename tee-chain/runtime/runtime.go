@@ -223,7 +223,7 @@ func (r *Runtime) VerifyTEE(report, data []byte, t int64, caller []byte, teeType
 // 返回:
 //   - bool: true 表示已初始化，false 表示未初始化
 func IsContractIsInited(txn store.StoreTx, contract string) bool {
-	b, err := dbstore.TxnGetCodec[bool](txn, "CONTRACT___INITED", contract)
+	b, err := dbstore.TxnGetCodec[bool](txn, "_contract___inited", contract)
 	if err != nil {
 		fmt.Println("contract init db error", err)
 		return false
@@ -246,7 +246,11 @@ func IsContractIsInited(txn store.StoreTx, contract string) bool {
 // 返回:
 //   - error: 写入数据库时的错误信息
 func SetContractInited(txn store.StoreTx, contract string) error {
-	return dbstore.TxnSetCodec(txn, "CONTRACT___INITED", contract, true)
+	b, err := store.ScaleEncode(true)
+	if err != nil {
+		return err
+	}
+	return txn.Set([]byte("_contract___inited_"+contract), b)
 }
 
 // Query 查询其他合约（只读操作）。

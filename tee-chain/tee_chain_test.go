@@ -22,12 +22,21 @@ func setupTestDB(t *testing.T) *dbstore.DB {
 	return db
 }
 
+// setConsensusKey seeds consensus state through a committed transaction. Direct
+// DB writes to consensus keys are refused by the guard in pkg/types.
+func setConsensusKey(t *testing.T, namespace, key string, value []byte) {
+	t.Helper()
+	txn := dbstore.SECRET_DB.NewTransaction()
+	require.NoError(t, txn.SetKey(namespace, key, value))
+	require.NoError(t, txn.Commit())
+}
+
 // ---------- tx_nonce.go ----------
 
 func TestGetCallerNonceKey(t *testing.T) {
-	require.Equal(t, "call_nonce:0:0102", GetCallerNonceKey([]byte{0x01, 0x02}, 0))
-	require.Equal(t, "call_nonce:2:ff", GetCallerNonceKey([]byte{0xff}, 2))
-	require.Equal(t, "call_nonce:0:", GetCallerNonceKey(nil, 0))
+	require.Equal(t, "_contract___nonce:0:0102", GetCallerNonceKey([]byte{0x01, 0x02}, 0))
+	require.Equal(t, "_contract___nonce:2:ff", GetCallerNonceKey([]byte{0xff}, 2))
+	require.Equal(t, "_contract___nonce:0:", GetCallerNonceKey(nil, 0))
 }
 
 func TestUint64BigEndianRoundTrip(t *testing.T) {
@@ -59,7 +68,7 @@ func TestGetNextCallerNonce(t *testing.T) {
 func TestGetNextCallerNonce_CorruptDataNoPanic(t *testing.T) {
 	setupTestDB(t)
 
-	require.NoError(t, dbstore.SECRET_DB.SetKey("", "call_nonce:0:deadbeef", []byte{0x01, 0x02}))
+	setConsensusKey(t, "", "_contract___nonce:0:deadbeef", []byte{0x01, 0x02})
 	require.Equal(t, uint64(1), GetNextCallerNonce([]byte{0xde, 0xad, 0xbe, 0xef}, 0))
 }
 
@@ -93,7 +102,7 @@ func TestHubSyncStep2_MarksSyncRunning(t *testing.T) {
 	require.False(t, isHubSyncRuningForChain(1))
 
 	txn := dbstore.SECRET_DB.NewTransaction()
-	require.NoError(t, HubSyncStep2(1, []uint64{100}, txn))
+	require.NoError(t, HubSyncStep2(1, []uint64{100}, txn, time.Now().Unix()))
 	require.NoError(t, txn.Commit())
 
 	require.True(t, isHubSyncRuningForChain(1))
@@ -103,13 +112,13 @@ func TestHubSyncEnd_ReleasesRunning(t *testing.T) {
 	setupTestDB(t)
 
 	txn := dbstore.SECRET_DB.NewTransaction()
-	require.NoError(t, HubSyncStep2(1, []uint64{100}, txn))
+	require.NoError(t, HubSyncStep2(1, []uint64{100}, txn, time.Now().Unix()))
 	require.NoError(t, txn.Commit())
 	require.True(t, isHubSyncRuningForChain(1))
 
 	// 成功结束 → 释放
 	txn = dbstore.SECRET_DB.NewTransaction()
-	require.NoError(t, HubSyncEnd(1, []uint64{100}, true, txn))
+	require.NoError(t, HubSyncEnd(1, []uint64{100}, true, txn, time.Now().Unix()))
 	require.NoError(t, txn.Commit())
 	require.False(t, isHubSyncRuningForChain(1))
 }
@@ -118,14 +127,14 @@ func TestHubSyncStep2_EmptyIds(t *testing.T) {
 	setupTestDB(t)
 	txn := dbstore.SECRET_DB.NewTransaction()
 	defer txn.Rollback()
-	require.Error(t, HubSyncStep2(1, nil, txn))
+	require.Error(t, HubSyncStep2(1, nil, txn, time.Now().Unix()))
 }
 
 func TestHubSyncEnd_WithoutStep2(t *testing.T) {
 	setupTestDB(t)
 	txn := dbstore.SECRET_DB.NewTransaction()
 	defer txn.Rollback()
-	require.Error(t, HubSyncEnd(1, []uint64{1}, true, txn))
+	require.Error(t, HubSyncEnd(1, []uint64{1}, true, txn, time.Now().Unix()))
 }
 
 // ---------- secret_store.go ----------

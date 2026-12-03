@@ -226,13 +226,13 @@ func (q C2CQuery) ExecQuery(call store.ContractCall) ([]byte, error) {
 func NewC2C(api store.ContractApi) *C2C {
 	return &C2C{
 		api:             api,
-		authorizedCodes: &store.StoreMapping[string, AuthorizedCode]{Namespace: "c2c", KeyPrefix: "v2_authorized_codes_"},
-		authorizedNodes: &store.StoreMapping[store.UniAddr, NodeRecord]{Namespace: "c2c", KeyPrefix: "authorized_node_"},
-		merchantEscrow:  &store.StoreMapping[store.UniAddr, store.Amount]{Namespace: "c2c", KeyPrefix: "merchant_escrow_"},
-		releasedNonces:  &store.StoreMapping[string, bool]{Namespace: "c2c", KeyPrefix: "released_nonce_"},
-		fxConfig:        &store.StoreValue[FxConfig]{Namespace: "c2c", Key: "fx_config"},
-		buyerDaily:      &store.StoreMapping[store.UniAddr, BuyerDaily]{Namespace: "c2c", KeyPrefix: "buyer_daily_"},
-		platformBalance: &store.StoreValue[store.Amount]{Namespace: "c2c", Key: "platform_balance"},
+		authorizedCodes: &store.StoreMapping[string, AuthorizedCode]{Namespace: "_contract_c2c", KeyPrefix: "v2_authorized_codes_"},
+		authorizedNodes: &store.StoreMapping[store.UniAddr, NodeRecord]{Namespace: "_contract_c2c", KeyPrefix: "authorized_node_"},
+		merchantEscrow:  &store.StoreMapping[store.UniAddr, store.Amount]{Namespace: "_contract_c2c", KeyPrefix: "merchant_escrow_"},
+		releasedNonces:  &store.StoreMapping[string, bool]{Namespace: "_contract_c2c", KeyPrefix: "released_nonce_"},
+		fxConfig:        &store.StoreValue[FxConfig]{Namespace: "_contract_c2c", Key: "fx_config"},
+		buyerDaily:      &store.StoreMapping[store.UniAddr, BuyerDaily]{Namespace: "_contract_c2c", KeyPrefix: "buyer_daily_"},
+		platformBalance: &store.StoreValue[store.Amount]{Namespace: "_contract_c2c", Key: "platform_balance"},
 	}
 }
 

@@ -68,40 +68,6 @@ type ModelRouteWithID struct {
 
 // ModelInfo 独立注册的模型
 // scale-codec-gen:generate
-type ModelInfo struct {
-	Name            string        `json:"name" idx:"exact"`
-	Owner           store.UniAddr `json:"owner"`
-	ProviderID      uint64        `json:"providerId" idx:"exact"`
-	InputModalities uint8         `json:"inputModalities" idx:"exact"`
-	ContextLength   uint64        `json:"contextLength"   idx:"range"`
-	InPrice         uint64        `json:"inPrice"   idx:"range"`
-	CachedPrice     uint64        `json:"cachedPrice"`
-	OutPrice        uint64        `json:"outPrice"`
-
-	// 路由归属（0 = 独立定价，>0 = 加入路由后价格由路由统一决定）
-	RouteID uint64 `json:"routeId" idx:"exact"`
-
-	// 供应商配置
-	ProviderType uint16   `json:"providerType"`      // 供应商类型 (openai, claude, ...)
-	ModelID      string   `json:"modelId"`           // 模型 ID 已经废弃,无任何作用字段
-	URI          string   `json:"uri,omitempty"`     // 自定义端点，为空则用供应商官方地址
-	APIKeys      []string `json:"apiKeys,omitempty"` // API Key 列表
-
-	// 流控
-	MaxConcurrency uint32 `json:"maxConcurrency"` // 最大并发数，0=不限制
-	Balance        uint64 `json:"balance"`        // 调用余额，0=已耗尽
-
-	// 信誉（来源：用户举报 + 系统抽检）
-	ReputationScore uint32 `json:"reputationScore"` // 信誉分 0-10000（10000=完美）
-	TotalAudits     uint64 `json:"totalAudits"`     // 累计检查次数
-	PassedAudits    uint64 `json:"passedAudits"`    // 通过检查次数
-
-	IsActive  bool   `json:"isActive" idx:"exact"`
-	CreatedAt uint64 `json:"createdAt"`
-}
-
-// ModelInfo 独立注册的模型
-// scale-codec-gen:generate
 type ModelInfoV2 struct {
 	Name            string        `json:"name" idx:"exact"`
 	Owner           store.UniAddr `json:"owner"`
@@ -251,19 +217,6 @@ type SettlementWithRoute struct {
 
 // ── DailyUsage ───────────────────────────────────────────
 
-// DailyUsage 每日用量（已废弃，不再写入，保留类型用于兼容查询）
-// scale-codec-gen:generate
-type DailyUsage struct {
-	User        store.UniAddr `json:"user"`
-	ProviderID  uint64        `json:"providerId"`
-	ModelID     uint64        `json:"modelId"`
-	Count       uint64        `json:"count"`
-	TokenIn     uint64        `json:"TokenIn"`
-	TokenOut    uint64        `json:"tokensOut"`
-	CachedToken uint64        `json:"cachedToken"`
-	PointsUsed  uint64        `json:"pointsUsed"`
-}
-
 // ── RechargeHistory ──────────────────────────────────────
 
 // RechargeRecord 单笔充值记录。
@@ -280,40 +233,6 @@ type RechargeRecord struct {
 	ChainID     uint32        `json:"chainId"`     // 充值来源链 ID
 	Nonce       uint64        `json:"nonce"`       // 来源链上的事件序号（与 ChainID 组合唯一）
 	BlockHeight uint64        `json:"blockHeight"` // 侧链区块高度（V34 起，0 = 旧记录）
-}
-
-// RechargeRecordV1 旧版充值记录编码（User/Amount/Time），V33 迁移后已不再写入。
-// 仅供 migrations.V33 解码存量数据，禁止在新代码中使用。
-// scale-codec-gen:generate
-type RechargeRecordV1 struct {
-	User   store.UniAddr `json:"user"`
-	Amount uint64        `json:"amount"`
-	Time   int64         `json:"time"`
-}
-
-// RechargeRecordV33 V33 编码的充值记录（User/Amount/Time/ChainID/Nonce），V34 迁移后已不再写入。
-// 仅供 migrations.V34 解码存量数据，禁止在新代码中使用。
-// scale-codec-gen:generate
-type RechargeRecordV33 struct {
-	User    store.UniAddr `json:"user"`
-	Amount  uint64        `json:"amount"`
-	Time    int64         `json:"time"`
-	ChainID uint32        `json:"chainId"`
-	Nonce   uint64        `json:"nonce"`
-}
-
-// UserSettlementRecordV33 V33 及之前编码的用户结算记录（无 BlockHeight），V34 迁移后已不再写入。
-// 仅供 migrations.V34 解码存量数据，禁止在新代码中使用。
-// scale-codec-gen:generate
-type UserSettlementRecordV33 struct {
-	ProviderID  uint64 `json:"providerId"`
-	ModelID     uint64 `json:"modelId"`
-	TokenIn     uint64 `json:"TokenIn"`
-	TokenOut    uint64 `json:"tokensOut"`
-	CachedToken uint64 `json:"cachedToken"`
-	Cost        uint64 `json:"cost"`
-	Count       uint16 `json:"count"`
-	Time        int64  `json:"time"`
 }
 
 // TransferRecord 单笔转账记录

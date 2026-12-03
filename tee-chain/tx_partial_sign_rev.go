@@ -196,12 +196,12 @@ func (s *TeeChain) savePartialSig(user_id string, msg *model.BlockPartialSign) e
 	if err != nil {
 		return errors.Wrap(err, "marshal partial sig error")
 	}
-	return dbstore.SECRET_DB.SetKey(GLOABL_STATE, PartialSigPrefix+fmt.Sprint(msg.TxIndex)+"_"+fmt.Sprint(msg.ChainId)+"_"+user_id, bt)
+	return dbstore.SECRET_DB.SetKey("G", PartialSigPrefix+fmt.Sprint(msg.TxIndex)+"_"+fmt.Sprint(msg.ChainId)+"_"+user_id, bt)
 }
 
 // SigListOfTx retrieves a list of block partial signatures for (txIndex, chainId).
 func (s *TeeChain) SigListOfTx(txIndex int64, chainId uint32) ([]*model.BlockPartialSign, error) {
-	bts, _, err := dbstore.GetList(GLOABL_STATE, PartialSigPrefix+fmt.Sprint(txIndex)+"_"+fmt.Sprint(chainId)+"_", nil, 5000)
+	bts, _, err := dbstore.GetList("G", PartialSigPrefix+fmt.Sprint(txIndex)+"_"+fmt.Sprint(chainId)+"_", nil, 5000)
 	if err != nil {
 		return nil, err
 	}
@@ -223,6 +223,8 @@ func (s *TeeChain) SigListOfTx(txIndex int64, chainId uint32) ([]*model.BlockPar
 
 // DeleteSigOfTx deletes partial signatures for a txIndex within the given transaction.
 // The deletion is only persisted when txn is committed by the caller.
+// 前缀必须带 "G" 命名空间：partial sig 是节点本地簿记（raw "G" 命名空间，
+// 见 state-key-inventory.md），裸 "partial_sig_" 前缀匹配不到任何键（静默 no-op）。
 func (s *TeeChain) DeleteSigOfTx(txn *dbstore.Txn, txIndex int64) error {
-	return txn.DeletekeysByPrefix([]byte(PartialSigPrefix + fmt.Sprint(txIndex) + "_"))
+	return txn.DeletekeysByPrefix([]byte("G_" + PartialSigPrefix + fmt.Sprint(txIndex) + "_"))
 }

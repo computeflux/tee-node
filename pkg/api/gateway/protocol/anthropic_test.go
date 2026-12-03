@@ -246,7 +246,7 @@ data: [DONE]
 	assert.Contains(t, output, `"name":"get_weather"`)
 	assert.Contains(t, output, `"stop_reason":"tool_use"`)
 
-	// 解析出所有 input_json_delta 的 partial_json，验证增量拼接正确
+	// 参数在 flush 时以完整 JSON 一次性下发，验证拼装结果正确
 	var deltas []string
 	for _, line := range strings.Split(output, "\n") {
 		if !strings.HasPrefix(line, "data: ") {
@@ -267,10 +267,8 @@ data: [DONE]
 			deltas = append(deltas, event.Delta.PartialJSON)
 		}
 	}
-	require.Len(t, deltas, 3)
-	assert.Equal(t, `{"`, deltas[0])
-	assert.Equal(t, `city":"`, deltas[1])
-	assert.Equal(t, `Beijing"}`, deltas[2])
+	require.Len(t, deltas, 1)
+	assert.JSONEq(t, `{"city":"Beijing"}`, deltas[0])
 }
 
 func TestStreamOpenAIResponseToAnthropic_ToolCallDeferredStart(t *testing.T) {
@@ -318,8 +316,7 @@ data: [DONE]
 	require.NoError(t, err)
 
 	output := buf.String()
-	// tool_use 块的 start 事件必须存在；input 字段在 start 时为空（json.RawMessage("")）
-	// 序列化时被省略，delta 自身承载有效 JSON 片段。
+	// tool_use 块的 start 事件必须存在；input 为 {}，参数由 input_json_delta 承载。
 	assert.Contains(t, output, `"type":"tool_use","id":"call_i","name":"fn"`)
 	assert.Contains(t, output, `"partial_json":"not-json"`)
 }

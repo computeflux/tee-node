@@ -56,7 +56,6 @@ const (
 	blockNone blockType = iota
 	blockText
 	blockThinking
-	blockToolUse
 )
 
 type streamState struct {
@@ -66,15 +65,16 @@ type streamState struct {
 	finishReason      *string
 	currentBlockIndex int
 	currentBlockType  blockType
-	currentToolCall   *toolCallState
 	toolCallStates    map[int]*toolCallState
+	// toolOrder 记录 tool call index 首次出现的顺序，保证输出 content block 顺序与上游一致。
+	toolOrder []int
 }
 
 type toolCallState struct {
 	id, name, arguments string
-	started             bool
-	blockIdx            int
-	done                bool
+	// emitted 表示该 tool_use content block 已经完整写出（start + delta + stop）。
+	emitted  bool
+	blockIdx int
 }
 
 func (s *streamState) handleChunk(w io.Writer, chunk openAIStreamChunk) error {
@@ -130,6 +130,9 @@ func (s *streamState) handleChunk(w io.Writer, chunk openAIStreamChunk) error {
 			reasoning = delta.ReasoningContent
 		}
 		if reasoning != "" {
+			if err := s.flushTools(w); err != nil {
+				return err
+			}
 			if err := s.startBlock(w, blockThinking); err != nil {
 				return err
 			}
@@ -146,6 +149,9 @@ func (s *streamState) handleChunk(w io.Writer, chunk openAIStreamChunk) error {
 		}
 
 		if delta.Content != "" {
+			if err := s.flushTools(w); err != nil {
+				return err
+			}
 			if err := s.startBlock(w, blockText); err != nil {
 				return err
 			}
@@ -167,72 +173,19 @@ func (s *streamState) handleChunk(w io.Writer, chunk openAIStreamChunk) error {
 			}
 			st, ok := s.toolCallStates[tc.Index]
 			if !ok {
-				if s.currentBlockType != blockToolUse {
-					if err := s.closeCurrentBlock(w); err != nil {
-						return err
-					}
-				}
-				// blockIdx 留待实际开 block 时再设置，避免指向刚关闭的旧 block。
 				st = &toolCallState{blockIdx: -1}
 				s.toolCallStates[tc.Index] = st
-				s.currentToolCall = st
+				s.toolOrder = append(s.toolOrder, tc.Index)
 			}
 			if tc.ID != "" {
 				st.id = tc.ID
 			}
 			if tc.Function.Name != "" {
-				st.name = strings.ToLower(tc.Function.Name)
+				// 工具名大小写敏感（Claude Code 的 Bash/Read/Edit 等），必须原样透传。
+				st.name = tc.Function.Name
 			}
 			if tc.Function.Arguments != "" {
-				if !st.started {
-					st.arguments += tc.Function.Arguments
-				} else {
-					if err := writeAnthropicSSE(w, &anthropic.AnthropicStreamEvent{
-						Type:  anthropic.AnthropicStreamEventTypeContentBlockDelta,
-						Index: &st.blockIdx,
-						Delta: &anthropic.AnthropicStreamDelta{
-							Type:        anthropic.AnthropicStreamDeltaTypeInputJSON,
-							PartialJSON: &tc.Function.Arguments,
-						},
-					}); err != nil {
-						return err
-					}
-					st.arguments += tc.Function.Arguments
-				}
-			}
-			if !st.started && st.id != "" && st.name != "" {
-				st.started = true
-				s.currentBlockType = blockToolUse
-				s.currentBlockIndex++
-				st.blockIdx = s.currentBlockIndex
-				s.currentToolCall = st
-				// Input 留空：delta 自身就是合法 JSON 的片段，累加结果即为完整 JSON。
-				// 若 start 时把 input 写成 "{}"，再叠加 {"foo":"bar"} 这种 delta，
-				// 客户端拼接后会得到 "{}{foo":"bar}"，不是合法 JSON。
-				if err := writeAnthropicSSE(w, &anthropic.AnthropicStreamEvent{
-					Type:  anthropic.AnthropicStreamEventTypeContentBlockStart,
-					Index: &st.blockIdx,
-					ContentBlock: &anthropic.AnthropicContentBlock{
-						Type:  anthropic.AnthropicContentBlockTypeToolUse,
-						ID:    &st.id,
-						Name:  &st.name,
-						Input: json.RawMessage(""),
-					},
-				}); err != nil {
-					return err
-				}
-				if st.arguments != "" {
-					if err := writeAnthropicSSE(w, &anthropic.AnthropicStreamEvent{
-						Type:  anthropic.AnthropicStreamEventTypeContentBlockDelta,
-						Index: &st.blockIdx,
-						Delta: &anthropic.AnthropicStreamDelta{
-							Type:        anthropic.AnthropicStreamDeltaTypeInputJSON,
-							PartialJSON: &st.arguments,
-						},
-					}); err != nil {
-						return err
-					}
-				}
+				st.arguments += tc.Function.Arguments
 			}
 		}
 	}
@@ -272,24 +225,89 @@ func (s *streamState) startBlock(w io.Writer, t blockType) error {
 }
 
 func (s *streamState) closeCurrentBlock(w io.Writer) error {
-	switch s.currentBlockType {
-	case blockText, blockThinking, blockToolUse:
-		if s.currentBlockType == blockToolUse {
-			if tc := s.currentToolCall; tc != nil {
-				// 标记为已关闭，避免 finish() 重复发送 content_block_stop。
-				// 即使 arguments 为空也需要标记，否则无参工具会触发双 stop。
-				tc.done = true
+	if s.currentBlockType == blockNone {
+		return nil
+	}
+	if err := writeAnthropicSSE(w, &anthropic.AnthropicStreamEvent{
+		Type:  anthropic.AnthropicStreamEventTypeContentBlockStop,
+		Index: &s.currentBlockIndex,
+	}); err != nil {
+		return err
+	}
+	s.currentBlockType = blockNone
+	return nil
+}
+
+// flushTools 把已累积的 tool call 按首次出现顺序逐个写成完整的 tool_use block。
+//
+// Anthropic SSE 要求每个 content block 严格 start -> delta -> stop，且不同 block 不能交叉；
+// 上游 OpenAI 兼容流可能把多个 tool call 的增量交错下发，因此这里先完整累积、
+// 再顺序写出，避免出现“两个 start 之间没有 stop”或 stop 乱序，导致客户端无法执行工具。
+func (s *streamState) flushTools(w io.Writer) error {
+	if len(s.toolOrder) == 0 {
+		return nil
+	}
+	// 只有存在尚未输出的 tool call 时才关闭当前 block；否则会把正在流式的
+	// text/thinking block 提前关掉，导致后续每个 delta 都新开一个 block。
+	hasPending := false
+	for _, idx := range s.toolOrder {
+		if st := s.toolCallStates[idx]; st != nil && !st.emitted && st.name != "" {
+			hasPending = true
+			break
+		}
+	}
+	if !hasPending {
+		return nil
+	}
+	if err := s.closeCurrentBlock(w); err != nil {
+		return err
+	}
+	for _, idx := range s.toolOrder {
+		st := s.toolCallStates[idx]
+		if st == nil || st.emitted || st.name == "" {
+			continue
+		}
+		if st.id == "" {
+			// 上游未提供 id 时补一个稳定的合成 id，客户端需要在 tool_result 中回传。
+			st.id = fmt.Sprintf("toolu_%d", idx)
+		}
+		s.currentBlockIndex++
+		st.blockIdx = s.currentBlockIndex
+		st.emitted = true
+		// 规范写法：start 时 input 为 {}，随后用 input_json_delta 承载完整参数。
+		if err := writeAnthropicSSE(w, &anthropic.AnthropicStreamEvent{
+			Type:  anthropic.AnthropicStreamEventTypeContentBlockStart,
+			Index: &st.blockIdx,
+			ContentBlock: &anthropic.AnthropicContentBlock{
+				Type:  anthropic.AnthropicContentBlockTypeToolUse,
+				ID:    &st.id,
+				Name:  &st.name,
+				Input: json.RawMessage("{}"),
+			},
+		}); err != nil {
+			return err
+		}
+		if st.arguments != "" {
+			args := st.arguments
+			if err := writeAnthropicSSE(w, &anthropic.AnthropicStreamEvent{
+				Type:  anthropic.AnthropicStreamEventTypeContentBlockDelta,
+				Index: &st.blockIdx,
+				Delta: &anthropic.AnthropicStreamDelta{
+					Type:        anthropic.AnthropicStreamDeltaTypeInputJSON,
+					PartialJSON: &args,
+				},
+			}); err != nil {
+				return err
 			}
 		}
 		if err := writeAnthropicSSE(w, &anthropic.AnthropicStreamEvent{
 			Type:  anthropic.AnthropicStreamEventTypeContentBlockStop,
-			Index: &s.currentBlockIndex,
+			Index: &st.blockIdx,
 		}); err != nil {
 			return err
 		}
 	}
 	s.currentBlockType = blockNone
-	s.currentToolCall = nil
 	return nil
 }
 
@@ -297,19 +315,11 @@ func (s *streamState) finish(w io.Writer) error {
 	if !s.started {
 		return nil
 	}
-	if err := s.closeCurrentBlock(w); err != nil {
+	if err := s.flushTools(w); err != nil {
 		return err
 	}
-	for _, tc := range s.toolCallStates {
-		if !tc.started || tc.done {
-			continue
-		}
-		if err := writeAnthropicSSE(w, &anthropic.AnthropicStreamEvent{
-			Type:  anthropic.AnthropicStreamEventTypeContentBlockStop,
-			Index: &tc.blockIdx,
-		}); err != nil {
-			return err
-		}
+	if err := s.closeCurrentBlock(w); err != nil {
+		return err
 	}
 
 	stopReason := anthropic.AnthropicStopReasonEndTurn

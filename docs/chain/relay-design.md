@@ -43,10 +43,10 @@
 │      for each cached event (按 nonce 序):                            │
 │        nonce == lastNonce+1 ?                                        │
 │        cachedAge >= 2s ?           ← 确保其他节点也拿到了            │
-│        → 打包 txBytes 进区块                                         │
+│        → 暂存 txBytes（稍后追加到区块尾部）                           │
 │        → 不成熟则 break (后续更不可能)                                │
 │                                                                     │
-│  打包普通 mempool 交易 → 广播区块                                     │
+│  打包 epoch/普通 mempool 交易 → 追加 relay txs → 广播区块             │
 └─────────────────────────────────────────────────────────────────────┘
         │
         │  区块广播到所有验证者

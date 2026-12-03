@@ -99,8 +99,6 @@ func TestAuthConfig(t *testing.T) {
 
 	for i := 0; i < 200; i++ {
 		cfg := auth.AuthConfig{
-			JWTSecret:           randStr(rng, 1, 64),
-			SeedSecret:          randStr(rng, 1, 64),
 			SMTPHost:            randStr(rng, 0, 128),
 			SMTPPort:            rng.Uint32(),
 			SMTPUser:            randStr(rng, 0, 64),
@@ -173,35 +171,6 @@ func TestRecoveryRequest(t *testing.T) {
 }
 
 // ── Gateway 类型 —─────────────────────────────────────────
-
-func TestModelInfo(t *testing.T) {
-	rng := rand.New(rand.NewSource(37))
-	for i := 0; i < 300; i++ {
-		nKeys := rng.Intn(5)
-		keys := make([]string, nKeys)
-		for j := 0; j < nKeys; j++ {
-			keys[j] = randStr(rng, 3, 64)
-		}
-		m := gateway.ModelInfo{
-			Name:            randStr(rng, 1, 64),
-			Owner:           randUniAddr(rng),
-			ProviderID:      rng.Uint64(),
-			InputModalities: uint8(rng.Intn(256)),
-			ContextLength:   rng.Uint64(),
-			InPrice:         rng.Uint64(),
-			CachedPrice:     rng.Uint64(),
-			OutPrice:        rng.Uint64(),
-			ProviderType:    uint16(rng.Intn(65536)),
-			ModelID:         randStr(rng, 1, 64),
-			URI:             randStr(rng, 0, 256),
-			APIKeys:         keys,
-			IsActive:        rng.Intn(2) == 1,
-			CreatedAt:       rng.Uint64(),
-		}
-		testRoundtrip(t, "ModelInfo", m)
-	}
-}
-
 func TestProviderInfo(t *testing.T) {
 	rng := rand.New(rand.NewSource(41))
 	for i := 0; i < 200; i++ {
@@ -270,24 +239,6 @@ func TestSettlementWithRoute(t *testing.T) {
 		require.Equal(t, s, dec)
 	}
 }
-
-func TestDailyUsage(t *testing.T) {
-	rng := rand.New(rand.NewSource(51))
-	for i := 0; i < 200; i++ {
-		d := gateway.DailyUsage{
-			User:        randUniAddr(rng),
-			ProviderID:  rng.Uint64(),
-			ModelID:     rng.Uint64(),
-			Count:       rng.Uint64(),
-			TokenIn:     rng.Uint64(),
-			TokenOut:    rng.Uint64(),
-			CachedToken: rng.Uint64(),
-			PointsUsed:  rng.Uint64(),
-		}
-		testRoundtrip(t, "DailyUsage", d)
-	}
-}
-
 func TestRechargeRecord(t *testing.T) {
 	rng := rand.New(rand.NewSource(53))
 	for i := 0; i < 200; i++ {
@@ -359,11 +310,9 @@ func TestBatchCall(t *testing.T) {
 
 func TestStress_ManyFields(t *testing.T) {
 	rng := rand.New(rand.NewSource(71))
-	// AuthConfig 有 20 个字段，全部随机
+	// AuthConfig 字段全部随机
 	for i := 0; i < 500; i++ {
 		cfg := auth.AuthConfig{
-			JWTSecret:           randStr(rng, 0, 128),
-			SeedSecret:          randStr(rng, 0, 128),
 			SMTPHost:            randStr(rng, 0, 256),
 			SMTPPort:            rng.Uint32(),
 			SMTPUser:            randStr(rng, 0, 128),
@@ -427,8 +376,8 @@ func TestStress_EdgeCases(t *testing.T) {
 	}{
 		{"all_empty", auth.AuthConfig{}},
 		{"max_u32", auth.AuthConfig{SMTPPort: 0xFFFFFFFF, OTPLength: 0xFFFFFFFF, OTPTTLMins: 0xFFFFFFFF}},
-		{"mixed_empty_strings", auth.AuthConfig{JWTSecret: "x", SeedSecret: "", SMTPHost: "y", SMTPPassword: ""}},
-		{"unicode", auth.AuthConfig{JWTSecret: "密钥🔑", SMTPFromName: "测试用户"}},
+		{"mixed_empty_strings", auth.AuthConfig{SMTPHost: "y", SMTPPassword: ""}},
+		{"unicode", auth.AuthConfig{SMTPFromName: "测试用户"}},
 		{"long_single_field", auth.AuthConfig{GoogleRedirectURL: randStr(rng, 2048, 2048)}},
 	}
 	for _, tc := range edgeCases {
@@ -497,15 +446,11 @@ func encodeViaGenerated(v any) ([]byte, error) {
 		return val.Encode()
 	case auth.PrivateKeyRecord:
 		return val.Encode()
-	case gateway.ModelInfo:
-		return val.Encode()
 	case gateway.ProviderInfo:
 		return val.Encode()
 	case gateway.APIKeyInfo:
 		return val.Encode()
 	case gateway.Settlement:
-		return val.Encode()
-	case gateway.DailyUsage:
 		return val.Encode()
 	case gateway.RechargeRecord:
 		return val.Encode()
@@ -610,3 +555,5 @@ func encodeCompact(buf []byte, v uint64) []byte {
 		return buf
 	}
 }
+
+

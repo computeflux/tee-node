@@ -67,7 +67,7 @@ func TestAuth_UpdateShareRoot_UserNotFound(t *testing.T) {
 	assert.ErrorIs(t, err, ErrUserNotFound)
 }
 
-func TestAuth_SetConfig_FirstCall_GeneratesSecrets(t *testing.T) {
+func TestAuth_SetConfig_FirstCall_NoSecrets(t *testing.T) {
 	auth, _ := newTestAuth()
 	m := AuthMutation{*auth}
 
@@ -83,10 +83,40 @@ func TestAuth_SetConfig_FirstCall_GeneratesSecrets(t *testing.T) {
 	cfg, err := AuthSecret{*auth}.GetConfig()
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
-	assert.NotEmpty(t, cfg.JWTSecret, "JWTSecret should be generated")
-	assert.NotEmpty(t, cfg.SeedSecret, "SeedSecret should be generated")
+	// 共识路径不再生成任何密钥：JWTSecret/SeedSecret 已从合约移除，seed 另存于 seed store。
 	assert.Equal(t, uint32(6), cfg.OTPLength)
 	assert.Equal(t, uint32(5), cfg.OTPTTLMins)
+}
+
+func TestAuth_SetSeed_SystemOnlyAndOnce(t *testing.T) {
+	auth, rt := newTestAuth()
+	m := AuthMutation{*auth}
+
+	// 非系统调用不可写 seed
+	err := m.SetSeed([]byte{0x01}, [][]byte{{0x02}}, []byte{0x03})
+	assert.ErrorContains(t, err, "only be set by system")
+
+	// 系统调用首次写入
+	rt.System = true
+	require.NoError(t, m.SetSeed([]byte{0x01}, [][]byte{{0x02}, {0x03}}, []byte{0x04}))
+
+	// 二次写入被拒（seed 一次设定）
+	err = m.SetSeed([]byte{0x09}, [][]byte{{0x09}}, []byte{0x09})
+	assert.ErrorContains(t, err, "already set")
+
+	// 读回（系统调用）
+	seed, err := AuthSecret{*auth}.GetSeed()
+	require.NoError(t, err)
+	require.NotNil(t, seed)
+	assert.Equal(t, []byte{0x01}, seed.RawEncCmt)
+	assert.Equal(t, [][]byte{{0x02}, {0x03}}, seed.RawEncScrt)
+	assert.Equal(t, []byte{0x04}, seed.SeedCheck)
+}
+
+func TestAuth_GetSeed_NonSystemDenied(t *testing.T) {
+	auth, _ := newTestAuth()
+	_, err := AuthSecret{*auth}.GetSeed()
+	assert.ErrorContains(t, err, "only be read by system")
 }
 
 func TestAuth_SetConfig_SecondCall_RequiresSystem(t *testing.T) {
@@ -108,9 +138,6 @@ func TestAuth_SetConfig_SecondCall_RequiresSystem(t *testing.T) {
 	cfg, err := AuthSecret{*auth}.GetConfig()
 	require.NoError(t, err)
 	assert.Equal(t, "host2", cfg.SMTPHost)
-	// Secrets should be preserved from first init
-	assert.NotEmpty(t, cfg.JWTSecret)
-	assert.NotEmpty(t, cfg.SeedSecret)
 }
 
 func TestAuth_GetConfig_MasksSecrets(t *testing.T) {
@@ -129,8 +156,6 @@ func TestAuth_GetConfig_MasksSecrets(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 
-	assert.Contains(t, cfg.JWTSecret, "****")
-	assert.Contains(t, cfg.SeedSecret, "****")
 	assert.Contains(t, cfg.SMTPPassword, "****")
 	assert.Contains(t, cfg.GoogleClientSecret, "****")
 	assert.Contains(t, cfg.GitHubClientSecret, "****")

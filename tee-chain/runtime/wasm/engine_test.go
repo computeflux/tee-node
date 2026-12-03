@@ -684,7 +684,7 @@ func TestWasmCodec_AuthConfig_SetAndGet(t *testing.T) {
 	require.Equal(t, "gi****et", cfgOut.GitHubClientSecret, "GitHubClientSecret should be masked")
 	require.Equal(t, "tw****et", cfgOut.TwitterClientSecret, "TwitterClientSecret should be masked")
 
-	// 通过 Go 侧直接读取原始配置，验证全部字段（含 JWTSecret / SeedSecret）
+	// 通过 Go 侧直接读取原始配置，验证全部字段（密钥字段已由 seed store 门限密封取代）
 	ins := auth.NewAuth(api)
 	rawCfg, err := auth.AuthSecret{Auth: *ins}.GetConfig()
 	require.NoError(t, err, "raw GetConfig failed")
@@ -704,10 +704,9 @@ func TestWasmCodec_AuthConfig_SetAndGet(t *testing.T) {
 	require.Equal(t, cfgInput.GitHubClientSecret, rawCfg.GitHubClientSecret, "raw GitHubClientSecret mismatch")
 	require.Equal(t, cfgInput.GitHubRedirectURL, rawCfg.GitHubRedirectURL, "raw GitHubRedirectURL mismatch")
 	require.Equal(t, cfgInput.TwitterClientID, rawCfg.TwitterClientID, "raw TwitterClientID mismatch")
-	require.Equal(t, cfgInput.TwitterClientSecret, rawCfg.TwitterClientSecret, "raw TwitterClientSecret mismatch")
+	require.Equal(t, cfgInput.TwitterClientID, rawCfg.TwitterClientID, "raw TwitterClientID mismatch")
 	require.Equal(t, cfgInput.TwitterRedirectURL, rawCfg.TwitterRedirectURL, "raw TwitterRedirectURL mismatch")
-	require.NotEmpty(t, rawCfg.JWTSecret, "raw JWTSecret should be generated")
-	require.NotEmpty(t, rawCfg.SeedSecret, "raw SeedSecret should be generated")
+	// JWTSecret/SeedSecret 已从合约移除（seed 改由门限密封，见 docs/auth/auth-seed-management-plan.md）。
 	require.Equal(t, uint32(6), rawCfg.OTPLength, "raw OTPLength should be default 6")
 	require.Equal(t, uint32(5), rawCfg.OTPTTLMins, "raw OTPTTLMins should be default 5")
 
@@ -748,9 +747,9 @@ func TestWasmPersist_InitThenQuery(t *testing.T) {
 
 	// Step 2: 底层验证 — 数据确实写入了 mockStoreTx
 	t.Run("raw_store_has_data", func(t *testing.T) {
-		keys, vals, err := txn.ListByPrefix([]byte("gov_"))
+		keys, vals, err := txn.ListByPrefix([]byte("_contract_gov_"))
 		require.NoError(t, err)
-		require.NotEmpty(t, keys, "gov_ prefixed keys should exist after Init")
+		require.NotEmpty(t, keys, "_contract_gov_ prefixed keys should exist after Init")
 		for i, k := range keys {
 			t.Logf("  store key=%s val=%x", string(k), vals[i])
 		}

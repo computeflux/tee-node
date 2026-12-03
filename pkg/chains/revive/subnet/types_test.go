@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/centrifuge/go-substrate-rpc-client/v4/scale"
-	"github.com/centrifuge/go-substrate-rpc-client/v4/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -88,45 +87,6 @@ func TestError_Error_String(t *testing.T) {
 	assert.Equal(t, "NotEnoughBalance", neb.Error())
 	ibl := Error{InvalidBlsKey: new(bool)}
 	assert.Equal(t, "InvalidBlsKey", ibl.Error())
-}
-
-// ── AssetInfo 枚举 ─────────────────────────────────────────
-
-func TestAssetInfo_RoundTrip(t *testing.T) {
-	t.Run("native", func(t *testing.T) {
-		native := []byte{1, 2, 3, 4}
-		orig := AssetInfo{Native: &native}
-
-		b := encodeInto(t, orig, AssetInfo.Encode)
-		// 变体字节 0 + 长度前缀 + 数据
-		assert.Equal(t, byte(0), b[0])
-
-		var got AssetInfo
-		dec := scale.NewDecoder(bytes.NewReader(b))
-		require.NoError(t, got.Decode(*dec))
-		require.NotNil(t, got.Native)
-		assert.Equal(t, native, *got.Native)
-	})
-
-	t.Run("erc20", func(t *testing.T) {
-		orig := AssetInfo{ERC20: &struct {
-			F0 []byte
-			F1 types.H256
-		}{
-			F0: []byte{9, 9},
-			F1: types.H256([32]byte{7}),
-		}}
-
-		b := encodeInto(t, orig, AssetInfo.Encode)
-		assert.Equal(t, byte(1), b[0])
-
-		var got AssetInfo
-		dec := scale.NewDecoder(bytes.NewReader(b))
-		require.NoError(t, got.Decode(*dec))
-		require.NotNil(t, got.ERC20)
-		assert.Equal(t, []byte{9, 9}, got.ERC20.F0)
-		assert.Equal(t, types.H256([32]byte{7}), got.ERC20.F1)
-	})
 }
 
 // ── InitSubnetContract ─────────────────────────────────────

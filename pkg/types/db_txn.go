@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"sort"
 
 	"github.com/cockroachdb/pebble"
 	"github.com/computeflux/tee-provider/pkg/model/protoio"
@@ -13,10 +14,75 @@ import (
 
 type Txn struct {
 	in *pebble.Batch
+
+	// trackWrites, when true, records the plaintext write set of this
+	// transaction. The consensus state trie uses it to apply exactly the
+	// block's writes without re-scanning the whole database.
+	trackWrites bool
+	writes      map[string]WriteOp
 }
+
+// WriteOp is one plaintext mutation captured by a tracked transaction.
+// Value is the plaintext (unsealed) value for puts; Delete marks removals.
+type WriteOp struct {
+	Key    []byte
+	Value  []byte
+	Delete bool
+}
+
+// TrieInternalPrefix is the key prefix for trie persistence data (nodes,
+// external values, refcounts). These keys never participate in the consensus
+// state root and are not captured by tracked transactions.
+const TrieInternalPrefix = "_trie_v1_"
+
+// AppStateKey is the DB key holding the serialized AppState. Commit writes it
+// through the block transaction so state, trie nodes and app state commit
+// atomically; the key lives outside the consensus state-root scope.
+const AppStateKey = "_appstate"
+
+var trieInternalPrefixBytes = []byte(TrieInternalPrefix)
 
 func (db *DB) NewTransaction() *Txn {
 	return &Txn{in: db.DB.NewIndexedBatch()}
+}
+
+// NewTrackedTransaction is like NewTransaction but also records the plaintext
+// write set (see Txn.Writes). Used for the block transaction that computes the
+// consensus state root.
+func (db *DB) NewTrackedTransaction() *Txn {
+	return &Txn{in: db.DB.NewIndexedBatch(), trackWrites: true, writes: make(map[string]WriteOp)}
+}
+
+func (txn *Txn) recordWrite(key, value []byte, del bool) {
+	if !txn.trackWrites {
+		return
+	}
+	// Trie persistence keys are internal bookkeeping, never consensus state.
+	if bytes.HasPrefix(key, trieInternalPrefixBytes) {
+		return
+	}
+	k := string(key)
+	op := WriteOp{Key: append([]byte(nil), key...), Delete: del}
+	if !del {
+		op.Value = append([]byte(nil), value...)
+	}
+	txn.writes[k] = op
+}
+
+// Writes returns the captured plaintext writes, sorted by key. If the
+// transaction is not tracked, it returns nil.
+func (txn *Txn) Writes() []WriteOp {
+	if !txn.trackWrites {
+		return nil
+	}
+	ops := make([]WriteOp, 0, len(txn.writes))
+	for _, op := range txn.writes {
+		ops = append(ops, op)
+	}
+	sort.Slice(ops, func(i, j int) bool {
+		return bytes.Compare(ops[i].Key, ops[j].Key) < 0
+	})
+	return ops
 }
 
 func (txn *Txn) SetKey(namespace, key string, value []byte) error {
@@ -28,13 +94,17 @@ func (txn *Txn) GetKey(namespace, key string, value proto.Message) ([]byte, erro
 }
 
 func (txn *Txn) Set(key, value []byte) error {
-	// fmt.Println("----------------------txn set ==>  ", string(key))
 	val, err := SECRET_DB.Seal(value)
 	if err != nil {
 		return err
 	}
-
-	return txn.in.Set(key, val, pebble.Sync)
+	if err := txn.in.Set(key, val, pebble.Sync); err != nil {
+		return err
+	}
+	// Only notify after the write succeeded, so observers never see a state
+	// that the underlying batch does not contain.
+	txn.recordWrite(key, value, false)
+	return nil
 }
 
 func (txn *Txn) Get(key []byte) ([]byte, error) {
@@ -44,6 +114,38 @@ func (txn *Txn) Get(key []byte) ([]byte, error) {
 	}
 
 	return SECRET_DB.Unseal(v)
+}
+
+// SetInternal writes a value through the same sealer and batch as Set, but
+// does not record it in Writes(). It is used for trie persistence keys, which
+// must be atomic with the block but must not affect the consensus state root.
+func (txn *Txn) SetInternal(key, value []byte) error {
+	val, err := SECRET_DB.Seal(value)
+	if err != nil {
+		return err
+	}
+	return txn.in.Set(key, val, pebble.Sync)
+}
+
+// GetInternal reads and unseals an internal value. A missing key returns
+// (nil, nil).
+func (txn *Txn) GetInternal(key []byte) ([]byte, error) {
+	v, closer, err := txn.in.Get(key)
+	if err != nil {
+		if errors.Is(err, pebble.ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if closer != nil {
+		defer closer.Close()
+	}
+	return SECRET_DB.Unseal(v)
+}
+
+// DeleteInternal deletes an internal value without recording it in Writes().
+func (txn *Txn) DeleteInternal(key []byte) error {
+	return txn.in.Delete(key, pebble.Sync)
 }
 
 func (txn *Txn) ListByPrefix(prefix []byte) ([][]byte, [][]byte, error) {
@@ -122,7 +224,11 @@ func (txn *Txn) ListByPrefixLimit(prefix []byte, offset, limit uint64) ([][]byte
 }
 
 func (txn *Txn) Delete(key []byte) error {
-	return txn.in.Delete(key, pebble.Sync)
+	if err := txn.in.Delete(key, pebble.Sync); err != nil {
+		return err
+	}
+	txn.recordWrite(key, nil, true)
+	return nil
 }
 
 func (txn *Txn) DeletekeysByPrefix(prefix []byte) error {

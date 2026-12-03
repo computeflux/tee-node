@@ -332,7 +332,6 @@ func TestCodec_Auth_RecoveryRequest_Zero(t *testing.T) {
 func TestCodec_Auth_AuthConfig(t *testing.T) {
 	v := auth.AuthConfig{
 		SMTPHost: "smtp.test.com", SMTPPort: 465, MockEmail: true,
-		JWTSecret: "secret123", SeedSecret: "seed456",
 		SMTPUser: "user", SMTPPassword: "pass", SMTPFrom: "noreply@test.com",
 		SMTPFromName: "Test", OTPLength: 6, OTPTTLMins: 10,
 		GoogleClientID: "gid", GoogleClientSecret: "gsecret",
@@ -343,8 +342,6 @@ func TestCodec_Auth_AuthConfig(t *testing.T) {
 
 func TestCodec_Auth_AuthConfig_Full(t *testing.T) {
 	v := auth.AuthConfig{
-		JWTSecret:           "jwt",
-		SeedSecret:          "seed",
 		SMTPHost:            "smtp.example.com",
 		SMTPPort:            587,
 		SMTPUser:            "admin",
@@ -383,30 +380,6 @@ func TestCodec_Gateway_APIKeyInfo_Inactive(t *testing.T) {
 	v := gateway.APIKeyInfo{
 		OwnerKey: 0, Owner: store.UniAddr{T: 0, V: nil},
 		KeyHash: nil, RateLimit: 0, IsActive: false, CreatedAt: 0,
-	}
-	testRoundTrip(t, &v)
-}
-
-func TestCodec_Gateway_ModelInfo(t *testing.T) {
-	v := gateway.ModelInfo{
-		Name: "gpt-4", Owner: store.UniAddr{T: 1, V: []byte("openai")},
-		ProviderID: 1, InputModalities: gateway.ModalityText,
-		ContextLength: 128000, InPrice: 100, CachedPrice: 50, OutPrice: 200,
-		ProviderType: gateway.OpenAI, ModelID: "gpt-4-turbo",
-		URI: "https://api.openai.com", APIKeys: []string{"sk-xxx"},
-		IsActive: true, CreatedAt: 1234567890,
-	}
-	testRoundTrip(t, &v)
-}
-
-func TestCodec_Gateway_ModelInfo_MultiModality(t *testing.T) {
-	v := gateway.ModelInfo{
-		Name: "gemini-pro", Owner: store.UniAddr{T: 1, V: []byte("google")},
-		ProviderID:      2,
-		InputModalities: gateway.ModalityText | gateway.ModalityImage | gateway.ModalityAudio,
-		ProviderType:    gateway.Gemini,
-		APIKeys:         []string{"key1", "key2", "key3"},
-		IsActive:        true,
 	}
 	testRoundTrip(t, &v)
 }
@@ -496,21 +469,6 @@ func TestCodec_Gateway_Settlement(t *testing.T) {
 	}
 	testRoundTrip(t, &v)
 }
-
-func TestCodec_Gateway_DailyUsage(t *testing.T) {
-	v := gateway.DailyUsage{
-		User:        store.UniAddr{T: 1, V: []byte("user")},
-		ProviderID:  1,
-		ModelID:     2,
-		Count:       500,
-		TokenIn:     10000,
-		TokenOut:    5000,
-		CachedToken: 1000,
-		PointsUsed:  250,
-	}
-	testRoundTrip(t, &v)
-}
-
 func TestCodec_Gateway_RechargeRecord(t *testing.T) {
 	v := gateway.RechargeRecord{
 		User: store.UniAddr{T: 1, V: []byte("alice")}, Amount: 1000, Time: 1234567890,
@@ -753,22 +711,6 @@ func TestCodec_SliceOfBatchCall(t *testing.T) {
 	require.NoError(t, store.ScaleDecode(&out, data))
 	require.Len(t, out, 2)
 }
-
-func TestCodec_SliceOfModelInfo(t *testing.T) {
-	v := []gateway.ModelInfo{
-		{Name: "gpt-4", ProviderID: 1, IsActive: true},
-		{Name: "claude", ProviderID: 2, IsActive: true},
-		{Name: "gemini", ProviderID: 3, IsActive: false},
-	}
-	data, _ := store.ScaleEncode(v)
-	var out []gateway.ModelInfo
-	require.NoError(t, store.ScaleDecode(&out, data))
-	require.Len(t, out, 3)
-	require.Equal(t, "gpt-4", out[0].Name)
-	require.Equal(t, "claude", out[1].Name)
-	require.Equal(t, "gemini", out[2].Name)
-}
-
 func TestCodec_SliceOfString(t *testing.T) {
 	v := []string{"a", "bb", "ccc", ""}
 	data, _ := store.ScaleEncode(v)
@@ -978,7 +920,6 @@ func TestFuzz_AllTypes(t *testing.T) {
 		testRoundTrip(t, randProviderInfo(rng))
 		testRoundTrip(t, randProviderInfoWithID(rng))
 		testRoundTrip(t, randSettlement(rng))
-		testRoundTrip(t, randDailyUsage(rng))
 		testRoundTrip(t, randRechargeRecord(rng))
 		testRoundTrip(t, randUserSettlementRecord(rng))
 		testRoundTrip(t, randProviderSettlementRecord(rng))
@@ -1219,8 +1160,6 @@ func randRecoveryRequest(rng *rand.Rand) *auth.RecoveryRequest {
 
 func randAuthConfig(rng *rand.Rand) *auth.AuthConfig {
 	return &auth.AuthConfig{
-		JWTSecret:           randString(rng, 32),
-		SeedSecret:          randString(rng, 32),
 		SMTPHost:            randString(rng, 64),
 		SMTPPort:            rng.Uint32(),
 		SMTPUser:            randString(rng, 32),
@@ -1333,20 +1272,6 @@ func randSettlement(rng *rand.Rand) *gateway.Settlement {
 		Nonce:       randBytes(rng, 16),
 	}
 }
-
-func randDailyUsage(rng *rand.Rand) *gateway.DailyUsage {
-	return &gateway.DailyUsage{
-		User:        *randUniAddr(rng),
-		ProviderID:  rng.Uint64(),
-		ModelID:     rng.Uint64(),
-		Count:       rng.Uint64(),
-		TokenIn:     rng.Uint64(),
-		TokenOut:    rng.Uint64(),
-		CachedToken: rng.Uint64(),
-		PointsUsed:  rng.Uint64(),
-	}
-}
-
 func randRechargeRecord(rng *rand.Rand) *gateway.RechargeRecord {
 	return &gateway.RechargeRecord{
 		User:    *randUniAddr(rng),

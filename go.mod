@@ -12,7 +12,7 @@ require (
 	github.com/edgelesssys/ego v1.9.0
 	github.com/go-chi/chi/v5 v5.2.1
 	github.com/go-chi/cors v1.2.1
-	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
 	github.com/google/go-sev-guest v0.13.0
 	github.com/libp2p/go-yamux/v5 v5.1.0
 	github.com/maximhq/bifrost/core v1.7.11

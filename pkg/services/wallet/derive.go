@@ -67,7 +67,7 @@ func (s *WalletService) DeriveAddress(email string) string {
 // ── Server-side key wrapping ─────────────────────────────
 
 func (s *WalletService) serverKey(email string) []byte {
-	h := sha256.Sum256([]byte(s.cfg().JWTSecret + ":keywrap:" + email))
+	h := sha256.Sum256([]byte(s.cfg().KeyWrapSecret + ":keywrap:" + email))
 	return h[:]
 }
 

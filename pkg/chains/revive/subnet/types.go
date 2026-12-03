@@ -425,128 +425,10 @@ type EpochInfo struct { // Composite
 	Now            uint32
 	TeeChainPub    types.H160
 }
-type Tuple_16 struct { // Tuple
-	F0 uint32
-	F1 []byte
-}
-type RunPrice struct { // Composite
-	CpuPer       uint64
-	CvmCpuPer    uint64
-	MemoryPer    uint64
-	CvmMemoryPer uint64
-	DiskPer      uint64
-	GpuPer       uint64
-}
-type AssetInfo struct { // Enum
-	Native *[]byte   // 0
-	ERC20  *struct { // 1
-		F0 []byte
-		F1 types.H256
-	}
-}
-
-func (ty AssetInfo) Encode(encoder scale.Encoder) (err error) {
-	if ty.Native != nil {
-		err = encoder.PushByte(0)
-		if err != nil {
-			return err
-		}
-		err = encoder.Encode(*ty.Native)
-		if err != nil {
-			return err
-		}
-		return nil
-	}
-
-	if ty.ERC20 != nil {
-		err = encoder.PushByte(1)
-		if err != nil {
-			return err
-		}
-
-		err = encoder.Encode(ty.ERC20.F0)
-		if err != nil {
-			return err
-		}
-
-		err = encoder.Encode(ty.ERC20.F1)
-		if err != nil {
-			return err
-		}
-
-		return nil
-	}
-	return fmt.Errorf("unrecognized enum")
-}
-
-func (ty *AssetInfo) Decode(decoder scale.Decoder) (err error) {
-	variant, err := decoder.ReadOneByte()
-	if err != nil {
-		return err
-	}
-	switch variant {
-	case 0: // Inline
-		ty.Native = new([]byte)
-		err = decoder.Decode(ty.Native)
-		if err != nil {
-			return err
-		}
-		return
-	case 1: // Tuple
-		ty.ERC20 = &struct {
-			F0 []byte
-			F1 types.H256
-		}{}
-
-		err = decoder.Decode(&ty.ERC20.F0)
-		if err != nil {
-			return err
-		}
-
-		err = decoder.Decode(&ty.ERC20.F1)
-		if err != nil {
-			return err
-		}
-
-		return
-	default:
-		return fmt.Errorf("unrecognized enum")
-	}
-}
-
-type Tuple_27 struct { // Tuple
-	F0 AssetInfo
-	F1 types.U256
-}
-type Tuple_31 struct { // Tuple
-	F0 uint32
-	F1 uint32
-	F2 uint32
-	F3 uint32
-	F4 uint32
-	F5 uint32
-}
 type Ip struct { // Composite
 	Ipv4   util.Option[uint32]
 	Ipv6   util.Option[types.U128]
 	Domain util.Option[[]byte]
-}
-type K8sCluster struct { // Composite
-	Name          []byte
-	Owner         types.H160
-	Level         byte
-	RegionId      uint32
-	StartBlock    uint32
-	StopBlock     util.Option[uint32]
-	TerminalBlock util.Option[uint32]
-	P2pId         util.AccountId
-	Ip            Ip
-	Port          uint32
-	Status        byte
-}
-type Tuple_44 struct { // Tuple
-	F0 uint64
-	F1 K8sCluster
 }
 type SecretNode struct { // Composite
 	Name          []byte
@@ -560,15 +442,15 @@ type SecretNode struct { // Composite
 	Status        byte
 	Bls           []byte
 }
-type Tuple_58 struct { // Tuple
+type Tuple_28 struct { // Tuple
 	F0 uint64
 	F1 uint32
 }
-type Tuple_61 struct { // Tuple
+type Tuple_31 struct { // Tuple
 	F0 uint64
 	F1 SecretNode
 }
-type Tuple_64 struct { // Tuple
+type Tuple_38 struct { // Tuple
 	F0 uint64
 	F1 SecretNode
 	F2 uint32
@@ -577,7 +459,7 @@ type CodeVersion struct { // Composite
 	Signer    []byte
 	Signature []byte
 }
-type Tuple_75 struct { // Tuple
+type Tuple_49 struct { // Tuple
 	F0 uint64
 	F1 CodeVersion
 }

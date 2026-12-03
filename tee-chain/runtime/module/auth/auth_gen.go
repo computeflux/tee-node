@@ -154,6 +154,23 @@ func (d AuthMutation) ExecCall(call store.ContractCall) error {
 			return fmt.Errorf("set_recovery: cfg: %w", err)
 		}
 		return m.SetRecovery(emailHash, cfg)
+	case [4]byte{0x13, 0x4a, 0x55, 0x92}:
+		if err := store.RequireArgLen(args, 3, "set_seed"); err != nil {
+			return err
+		}
+		encCmt, err := store.DecodeScaleArgBytes[[]byte](args[0])
+		if err != nil {
+			return fmt.Errorf("set_seed: encCmt: %w", err)
+		}
+		encScrt, err := store.DecodeScaleArgBytes[[][]byte](args[1])
+		if err != nil {
+			return fmt.Errorf("set_seed: encScrt: %w", err)
+		}
+		seedCheck, err := store.DecodeScaleArgBytes[[]byte](args[2])
+		if err != nil {
+			return fmt.Errorf("set_seed: seedCheck: %w", err)
+		}
+		return m.SetSeed(encCmt, encScrt, seedCheck)
 	case [4]byte{0x89, 0xa5, 0xa0, 0xf3}:
 		if err := store.RequireArgLen(args, 2, "store_auth_user"); err != nil {
 			return err
@@ -282,13 +299,14 @@ func (q AuthQuery) ExecQuery(call store.ContractCall) ([]byte, error) {
 func NewAuth(api store.ContractApi) *Auth {
 	return &Auth{
 		api:           api,
-		config:        &store.StoreValue[AuthConfig]{Namespace: "auth", Key: "config"},
-		users:         &store.StoreMapping[[]byte, UserInfo]{Namespace: "auth", KeyPrefix: "user_"},
-		shareRoots:    &store.StoreMapping[[]byte, []byte]{Namespace: "auth", KeyPrefix: "share_root_"},
-		recoveries:    &store.StoreMapping[[]byte, RecoveryConfig]{Namespace: "auth", KeyPrefix: "recoverie_"},
-		recoveryReqs:  &store.StoreMapping[[]byte, RecoveryRequest]{Namespace: "auth", KeyPrefix: "recovery_req_"},
-		encryptedAuth: &store.StoreMapping[string, AuthUserRecord]{Namespace: "auth", KeyPrefix: "encrypted_auth_"},
-		encryptedKey:  &store.StoreMapping[string, PrivateKeyRecord]{Namespace: "auth", KeyPrefix: "encrypted_key_"},
+		config:        &store.StoreValue[AuthConfig]{Namespace: "_contract_auth", Key: "config"},
+		seed:          &store.StoreValue[AuthSeedStore]{Namespace: "_contract_auth", Key: "seed"},
+		users:         &store.StoreMapping[[]byte, UserInfo]{Namespace: "_contract_auth", KeyPrefix: "user_"},
+		shareRoots:    &store.StoreMapping[[]byte, []byte]{Namespace: "_contract_auth", KeyPrefix: "share_root_"},
+		recoveries:    &store.StoreMapping[[]byte, RecoveryConfig]{Namespace: "_contract_auth", KeyPrefix: "recoverie_"},
+		recoveryReqs:  &store.StoreMapping[[]byte, RecoveryRequest]{Namespace: "_contract_auth", KeyPrefix: "recovery_req_"},
+		encryptedAuth: &store.StoreMapping[string, AuthUserRecord]{Namespace: "_contract_auth", KeyPrefix: "encrypted_auth_"},
+		encryptedKey:  &store.StoreMapping[string, PrivateKeyRecord]{Namespace: "_contract_auth", KeyPrefix: "encrypted_key_"},
 	}
 }
 

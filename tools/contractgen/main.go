@@ -1226,18 +1226,27 @@ func smartSnakeCase(s string) string {
 	return b.String()
 }
 
-// writeConstructor 生成构造函数
+// storePfx 是合约命名空间前缀，与 store.ContractNamespacePrefix 一致（contractgen 不导入运行时包，
+// 故在此声明常量；两侧一致性由 contractgen 单测钉住）。
+const storePfx = "_contract_"
+
+// writeConstructor 生成构造函数。
+//
+// Namespace 统一加 store.ContractNamespacePrefix（"_contract_"）前缀：合约状态在共享 DB 中
+// 自成一棵子树（如 _contract_gov_config），共识状态根只需按这一个前缀取范，不必维护命名空间
+// 白名单。节点本地命名空间（web3auth / DKG / secret / disk …）由各自调用方直接拼 key，不走这里。
 func writeConstructor(buf *bytes.Buffer, structName, ctorName, pkgName string, fields []storeField, apiType, apiField string) {
+	namespace := storePfx + pkgName
 	fmt.Fprintf(buf, "\nfunc %s(api %s) *%s {\n", ctorName, apiType, structName)
 	fmt.Fprintf(buf, "\treturn &%s{\n", structName)
 	fmt.Fprintf(buf, "\t\t%s: api,\n", apiField)
 	for _, f := range fields {
 		if f.isMapping {
 			fmt.Fprintf(buf, "\t\t%s: &store.StoreMapping[%s, %s]{Namespace: %q, KeyPrefix: %q},\n",
-				f.mapping.name, f.mapping.keyType, f.mapping.valType, pkgName, f.mapping.keyPfx)
+				f.mapping.name, f.mapping.keyType, f.mapping.valType, namespace, f.mapping.keyPfx)
 		} else if f.isValue {
 			fmt.Fprintf(buf, "\t\t%s: &store.StoreValue[%s]{Namespace: %q, Key: %q},\n",
-				f.value.name, f.value.valType, pkgName, f.value.key)
+				f.value.name, f.value.valType, namespace, f.value.key)
 		} else if f.isList {
 			if f.list.isIndexed {
 				// IndexedList 使用 NewIndexedList 构造函数
@@ -1246,14 +1255,14 @@ func writeConstructor(buf *bytes.Buffer, structName, ctorName, pkgName string, f
 				prefixNextID := f.list.keyPfx + "next_id"
 				prefixItems := f.list.keyPfx
 				fmt.Fprintf(buf, "\t\t%s: store.NewIndexedList[%s, %s](%q, %q, %q),\n",
-					f.list.name, f.list.keyType, f.list.valType, pkgName, prefixNextID, prefixItems)
+					f.list.name, f.list.keyType, f.list.valType, namespace, prefixNextID, prefixItems)
 			} else {
 				// StoreList 使用 NewStoreList 构造函数
 				// prefixNextID: "{keyPfx}next_id", prefixItems: "{keyPfx}"
 				prefixNextID := f.list.keyPfx + "next_id"
 				prefixItems := f.list.keyPfx
 				fmt.Fprintf(buf, "\t\t%s: store.NewStoreList[%s, %s](%q, %q, %q),\n",
-					f.list.name, f.list.keyType, f.list.valType, pkgName, prefixNextID, prefixItems)
+					f.list.name, f.list.keyType, f.list.valType, namespace, prefixNextID, prefixItems)
 			}
 		} else if f.isList2D {
 			// StoreList2D 使用 NewStoreList2D 构造函数
@@ -1265,12 +1274,12 @@ func writeConstructor(buf *bytes.Buffer, structName, ctorName, pkgName string, f
 			prefixStore := f.list2D.keyPfx + "store_"
 			fmt.Fprintf(buf, "\t\t%s: store.NewStoreList2D[%s, %s, %s](%q, %q, %q, %q, %q),\n",
 				f.list2D.name, f.list2D.key1Type, f.list2D.indexType, f.list2D.valType,
-				pkgName, prefixK1ToID, prefixK1Length, prefixK2NextID, prefixStore)
+				namespace, prefixK1ToID, prefixK1Length, prefixK2NextID, prefixStore)
 		} else if f.isIndexedStore {
 			// IndexedStore 使用 NewIndexedStore 构造函数
 			fmt.Fprintf(buf, "\t\t%s: store.NewIndexedStore[%s, %s](%q, %q),\n",
 				f.indexedStore.name, f.indexedStore.idType, f.indexedStore.valType,
-				pkgName, f.indexedStore.prefix)
+				namespace, f.indexedStore.prefix)
 		}
 	}
 	fmt.Fprintf(buf, "\t}\n")

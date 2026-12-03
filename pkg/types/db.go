@@ -17,7 +17,28 @@ var SECRET_DB *DB
 
 const (
 	DBPath = "./token_chain_data/wetee"
+
+	// ConsensusStatePrefix is the single namespace prefix for consensus state.
+	// Keys under it may only be written through the block transaction (and the
+	// genesis transactions), so the state trie write set and its persistence
+	// stay in sync. Direct DB.SetKey/DeleteKey writes are refused.
+	ConsensusStatePrefix = "_contract_"
 )
+
+// IsConsensusStateKey reports whether key is in the consensus state scope.
+func IsConsensusStateKey(key []byte) bool {
+	return bytes.HasPrefix(key, []byte(ConsensusStatePrefix))
+}
+
+// rejectDirectConsensusWrite refuses direct non-transactional writes to
+// consensus state. Such writes bypass the block write set used by the state
+// trie and would make the trie diverge from the application database.
+func rejectDirectConsensusWrite(key []byte) error {
+	if IsConsensusStateKey(key) {
+		return fmt.Errorf("db: refusing direct write to consensus key %q; use the block transaction", key)
+	}
+	return nil
+}
 
 // Sealer abstracts how values are sealed/unsealed before being written to pebble.
 type Sealer interface {
@@ -90,6 +111,9 @@ func (db *DB) Get(key string) ([]byte, error) {
 
 func (db *DB) SetKey(namespace, key string, value []byte) error {
 	k := []byte(comboKey(namespace, key))
+	if err := rejectDirectConsensusWrite(k); err != nil {
+		return err
+	}
 	val, err := db.Seal(value)
 	if err != nil {
 		return err
@@ -117,10 +141,17 @@ func (db *DB) GetFromByteKey(key []byte) ([]byte, error) {
 }
 
 func (db *DB) DeleteKey(namespace, key string) error {
-	return db.DB.Delete([]byte(comboKey(namespace, key)), pebble.Sync)
+	k := []byte(comboKey(namespace, key))
+	if err := rejectDirectConsensusWrite(k); err != nil {
+		return err
+	}
+	return db.DB.Delete(k, pebble.Sync)
 }
 
 func (db *DB) DeleteByteKey(key []byte) error {
+	if err := rejectDirectConsensusWrite(key); err != nil {
+		return err
+	}
 	return db.DB.Delete(key, pebble.Sync)
 }
 
@@ -134,6 +165,9 @@ func (db *DB) DeleteByteKey(key []byte) error {
 // 本接口仅删除数据；过期索引由后台 cacheCleanupExpiredByIndex 在 deleteFn 失败
 // （即数据已不存在）时清理，无需调用方关心。
 func (db *DB) CacheByteKey(key []byte, value []byte, expiresAt int64) error {
+	if err := rejectDirectConsensusWrite(key); err != nil {
+		return err
+	}
 	namespace, subKey, err := splitComboKey(key)
 	if err != nil {
 		return err
@@ -152,6 +186,9 @@ func (db *DB) CacheKey(namespace string, subKey string, value []byte, expiresAt 
 }
 
 func (db *DB) DeleteCacheByteKey(key []byte) error {
+	if err := rejectDirectConsensusWrite(key); err != nil {
+		return err
+	}
 	namespace, subKey, err := splitComboKey(key)
 	if err != nil {
 		return err

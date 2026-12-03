@@ -328,8 +328,11 @@ func (l *IndexedList[K, V]) Insert(txn StoreTx, val V) (K, error) {
 // Update 直接更新值，并自动比对更新索引。
 func (l *IndexedList[K, V]) Update(txn StoreTx, key K, val V) error {
 	cur, err := l.StoreList.Get(txn, key)
-	if err != nil || cur == nil {
+	if err != nil {
 		return fmt.Errorf("IndexedList.Update: %w", err)
+	}
+	if cur == nil {
+		return fmt.Errorf("IndexedList.Update: key %v not found", key)
 	}
 	old := *cur
 	if err := l.StoreList.Update(txn, key, val); err != nil {
@@ -342,8 +345,11 @@ func (l *IndexedList[K, V]) Update(txn StoreTx, key K, val V) error {
 // UpdateFn 读取当前值，调用 fn 修改，写回并自动比对更新索引。
 func (l *IndexedList[K, V]) UpdateFn(txn StoreTx, key K, fn func(cur *V)) error {
 	cur, err := l.StoreList.Get(txn, key)
-	if err != nil || cur == nil {
+	if err != nil {
 		return fmt.Errorf("IndexedList.UpdateFn: %w", err)
+	}
+	if cur == nil {
+		return fmt.Errorf("IndexedList.UpdateFn: key %v not found", key)
 	}
 	old := *cur
 	fn(cur)

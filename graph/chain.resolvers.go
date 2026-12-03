@@ -252,7 +252,7 @@ func (r *queryResolver) TxDetail(ctx context.Context, hash string) (*model.TxDet
 //     扫描块数相关，与链上交易总量无关（避免全量物化 + 排序的资源放大）。
 //   - 总交易数：遍历 block meta 累加 NumTxs（O(块数) 次小读，不物化交易字节），
 //     结果用「按高度增量」缓存，避免高频匿名请求重复全链扫描。
-//   - 总地址数：SECRET_DB 中 `call_nonce:` 前缀记录数（每个发起过交易的
+//   - 总地址数：SECRET_DB 中 `_contract___nonce:` 前缀记录数（每个发起过交易的
 //     地址一条 nonce 记录，去重后的地址数）。
 //
 // 各子项独立降级：任一数据源不可用时对应字段返回零值/空列表并记 warn 日志，

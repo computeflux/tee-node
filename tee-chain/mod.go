@@ -17,7 +17,6 @@ import (
 	"github.com/computeflux/tee-provider/pkg/chains"
 	"github.com/computeflux/tee-provider/pkg/dkg"
 	bftbrigde "github.com/computeflux/tee-provider/pkg/network/bft-brigde"
-	"github.com/computeflux/tee-provider/pkg/types"
 	"github.com/computeflux/tee-provider/pkg/types/crypto"
 	"github.com/computeflux/tee-provider/pkg/util"
 )
@@ -137,7 +136,6 @@ func InitTeeChain(
 		p2pReactor.SetID(P2PKey)
 	}
 
-	dbProvider := types.EncryptedDBProvider()
 	var StartTeeChain = func() (*nm.Node, error) {
 		// init BFT node
 		TeeChainNode, err = nm.NewNode(
@@ -146,7 +144,7 @@ func InitTeeChain(
 			nodeKey,
 			proxy.NewLocalClientCreator(teeChain),
 			nm.DefaultGenesisDocProviderFunc(config),
-			dbProvider,
+			cfg.DefaultDBProvider,
 			nm.DefaultMetricsProvider(config.Instrumentation),
 			logger,
 			nm.CustomReactors(map[string]p2p.Reactor{

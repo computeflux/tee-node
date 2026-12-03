@@ -22,7 +22,13 @@ func copyIterKey(k []byte) []byte {
 	return ck
 }
 
+// comboKey joins a namespace and a key with the "_" separator. An empty
+// namespace means the key is already fully-qualified (e.g. `_contract___g_epoch`,
+// `_contract___nonce:*`) and is used verbatim.
 func comboKey(namespace, key string) string {
+	if namespace == "" {
+		return key
+	}
 	return namespace + "_" + key
 }
 

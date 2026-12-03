@@ -2,84 +2,33 @@ package revive
 
 import (
 	"errors"
+	"fmt"
 	"math/big"
 
 	"github.com/centrifuge/go-substrate-rpc-client/v4/types"
-	"github.com/computeflux/tee-provider/pkg/chains/revive/subnet"
 	"github.com/computeflux/tee-provider/pkg/types/chaintypes"
 	"github.com/computeflux/tee-provider/pkg/types/crypto"
 	chain "github.com/wetee-dao/ink.go"
-	"github.com/wetee-dao/ink.go/util"
 )
 
-func (c *Contract) GetMintWorker(user types.AccountID) (*chaintypes.K8sCluster, error) {
-	workerWrap, _, err := c.subnet.QueryMintWorker(user, chain.DefaultParamWithOrigin(types.AccountID(c.signer.AccountID())))
-	if err != nil {
-		return nil, err
-	}
-
-	if workerWrap.IsNone() {
-		return nil, errors.New("worker not found")
-	}
-
-	tuple, _ := workerWrap.UnWrap()
-	worker := tuple.F1
-	return &chaintypes.K8sCluster{
-		Id:            tuple.F0,
-		Name:          worker.Name,
-		Owner:         worker.Owner,
-		Level:         worker.Level,
-		RegionId:      worker.RegionId,
-		StartBlock:    worker.StartBlock,
-		StopBlock:     worker.StopBlock,
-		TerminalBlock: worker.TerminalBlock,
-		P2pId:         worker.P2pId,
-		Ip:            chaintypes.Ip(worker.Ip),
-		Port:          worker.Port,
-		Status:        worker.Status,
-	}, nil
-}
-
-func (c *Contract) GetWorker(workerId uint64) (*chaintypes.K8sCluster, error) {
-	workerWrap, _, err := c.subnet.QueryWorker(workerId, chain.DefaultParamWithOrigin(types.AccountID(c.signer.AccountID())))
-	if err != nil {
-		return nil, err
-	}
-
-	if workerWrap.IsNone() {
-		return nil, errors.New("worker not found")
-	}
-
-	worker, _ := workerWrap.UnWrap()
-
-	return &chaintypes.K8sCluster{
-		Id:            workerId,
-		Name:          worker.Name,
-		Owner:         worker.Owner,
-		Level:         worker.Level,
-		RegionId:      worker.RegionId,
-		StartBlock:    worker.StartBlock,
-		StopBlock:     worker.StopBlock,
-		TerminalBlock: worker.TerminalBlock,
-		P2pId:         worker.P2pId,
-		Ip:            chaintypes.Ip(worker.Ip),
-		Port:          worker.Port,
-		Status:        worker.Status,
-	}, nil
-}
-
-func (c *Contract) ResigerCluster(name []byte, p2p_id [32]byte, ip chaintypes.Ip, port uint32, level byte, region_id uint32) error {
-	return c.subnet.ExecWorkerRegister(name, p2p_id, subnet.Ip(ip), port, level, region_id, chain.ExecParams{
-		Signer:    c.signer,
-		PayAmount: types.NewU128(*big.NewInt(0)),
-	})
-}
+// Worker（K8sCluster）相关消息已在新版 subnet 合约中移除，对应的
+// GetMintWorker / GetWorker / ResigerCluster 适配方法随之删除。
 
 // nodes
+
+// GetBootPeers 返回主链 boot nodes。新版合约的 boot_nodes 返回
+// Result<Vec<SecretNode>, Error>（生成物为 *util.Result[[]SecretNode, Error]），
+// 需先解包 Result 再取 Ok 值；解码失败时返回明确错误而不是空列表。
 func (c *Contract) GetBootPeers() ([]chaintypes.P2PAddr, error) {
 	result, _, err := c.subnet.QueryBootNodes(chain.DefaultParamWithOrigin(types.AccountID(c.signer.AccountID())))
 	if err != nil {
 		return nil, err
+	}
+	if result == nil {
+		return nil, errors.New("boot_nodes: empty result")
+	}
+	if result.IsErr {
+		return nil, fmt.Errorf("boot_nodes: contract error: %s", result.E.Error())
 	}
 
 	nodes := result.V
@@ -100,21 +49,14 @@ func (c *Contract) GetBootPeers() ([]chaintypes.P2PAddr, error) {
 }
 
 func (c *Contract) GetNodes() ([]*chaintypes.Validator, []*crypto.PubKey, error) {
-	workers, _, err := c.subnet.QueryWorkers(util.NewNone[uint64](), 5000, chain.DefaultParamWithOrigin(types.AccountID(c.signer.AccountID())))
-	if err != nil {
-		return nil, nil, err
-	}
 	dsecrets, _, err := c.subnet.QuerySecrets(chain.DefaultParamWithOrigin(types.AccountID(c.signer.AccountID())))
 	if err != nil {
 		return nil, nil, err
 	}
 
-	nodes := make([]*crypto.PubKey, 0, len(*workers)+len(*dsecrets))
+	nodes := make([]*crypto.PubKey, 0, len(*dsecrets))
 	validators := make([]*chaintypes.Validator, 0, len(*dsecrets))
 
-	for _, v := range *workers {
-		nodes = append(nodes, crypto.PubKeyFromByte(v.F1.P2pId[:]))
-	}
 	for _, v := range *dsecrets {
 		if !v.F1.TerminalBlock.IsNone() {
 			continue

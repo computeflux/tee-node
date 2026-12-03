@@ -11,10 +11,6 @@ import (
 // Encode SCALE 编码 AuthConfig。
 func (v *AuthConfig) Encode() ([]byte, error) {
 	var buf []byte
-	buf = store.EncodeCompact(buf, uint64(len(v.JWTSecret)))
-	buf = append(buf, v.JWTSecret...)
-	buf = store.EncodeCompact(buf, uint64(len(v.SeedSecret)))
-	buf = append(buf, v.SeedSecret...)
 	buf = store.EncodeCompact(buf, uint64(len(v.SMTPHost)))
 	buf = append(buf, v.SMTPHost...)
 	buf = binary.LittleEndian.AppendUint32(buf, uint32(v.SMTPPort))
@@ -57,24 +53,6 @@ func (v *AuthConfig) Encode() ([]byte, error) {
 // Decode SCALE 解码 AuthConfig。
 func (v *AuthConfig) Decode(data []byte) (int, error) {
 	off := 0
-	{
-		n, sz := store.DecodeCompact(data[off:])
-		off += sz
-		if off+int(n) > len(data) {
-			return 0, fmt.Errorf("EOF reading JWTSecret")
-		}
-		v.JWTSecret = string(data[off : off+int(n)])
-		off += int(n)
-	}
-	{
-		n, sz := store.DecodeCompact(data[off:])
-		off += sz
-		if off+int(n) > len(data) {
-			return 0, fmt.Errorf("EOF reading SeedSecret")
-		}
-		v.SeedSecret = string(data[off : off+int(n)])
-		off += int(n)
-	}
 	{
 		n, sz := store.DecodeCompact(data[off:])
 		off += sz
@@ -219,6 +197,62 @@ func (v *AuthConfig) Decode(data []byte) (int, error) {
 			return 0, fmt.Errorf("EOF reading TwitterRedirectURL")
 		}
 		v.TwitterRedirectURL = string(data[off : off+int(n)])
+		off += int(n)
+	}
+	return off, nil
+}
+
+// Encode SCALE 编码 AuthSeedStore。
+func (v *AuthSeedStore) Encode() ([]byte, error) {
+	var buf []byte
+	buf = store.EncodeCompact(buf, uint64(len(v.RawEncCmt)))
+	buf = append(buf, v.RawEncCmt...)
+	buf = store.EncodeCompact(buf, uint64(len(v.RawEncScrt)))
+	for _, item := range v.RawEncScrt {
+		buf = store.EncodeCompact(buf, uint64(len(item)))
+		buf = append(buf, item...)
+	}
+	buf = store.EncodeCompact(buf, uint64(len(v.SeedCheck)))
+	buf = append(buf, v.SeedCheck...)
+	return buf, nil
+}
+
+// Decode SCALE 解码 AuthSeedStore。
+func (v *AuthSeedStore) Decode(data []byte) (int, error) {
+	off := 0
+	{
+		n, sz := store.DecodeCompact(data[off:])
+		off += sz
+		if off+int(n) > len(data) {
+			return 0, fmt.Errorf("EOF reading RawEncCmt")
+		}
+		v.RawEncCmt = make([]byte, n)
+		copy(v.RawEncCmt, data[off:off+int(n)])
+		off += int(n)
+	}
+	{
+		n, sz := store.DecodeCompact(data[off:])
+		off += sz
+		v.RawEncScrt = make([][]byte, n)
+		for i := uint64(0); i < n; i++ {
+			ln, lsz := store.DecodeCompact(data[off:])
+			off += lsz
+			if off+int(ln) > len(data) {
+				return 0, fmt.Errorf("EOF reading RawEncScrt[%d]", i)
+			}
+			v.RawEncScrt[i] = make([]byte, ln)
+			copy(v.RawEncScrt[i], data[off:off+int(ln)])
+			off += int(ln)
+		}
+	}
+	{
+		n, sz := store.DecodeCompact(data[off:])
+		off += sz
+		if off+int(n) > len(data) {
+			return 0, fmt.Errorf("EOF reading SeedCheck")
+		}
+		v.SeedCheck = make([]byte, n)
+		copy(v.SeedCheck, data[off:off+int(n)])
 		off += int(n)
 	}
 	return off, nil
