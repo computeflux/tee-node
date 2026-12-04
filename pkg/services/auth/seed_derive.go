@@ -9,8 +9,7 @@ import (
 // 密钥派生域分离标签。明文 seed 由链下生成、经创世世代 DKG 群公钥门限加密后
 // 存链；各节点凑齐门限份额重建 seed，再用下列标签派生各密钥域（域分离，互不
 // 可推导）。seedCheck 是对 seed 的单向承诺，用于解密后校验（方案 D4）。
-// JWT 能力未接线，对应的 JWTSecret 已删除（见 docs/auth/auth-seed-management-plan.md
-// Part II）；将来启用 JWT 时再新增独立域标签。
+// JWT 能力未接线，对应的 JWTSecret 已删除（见 docs/encryption-design.md §4.2）；
 const (
 	seedCheckLabel = "tee-auth-seed-check-v1"
 	seedSecLabel   = "tee-auth-seed-v1"

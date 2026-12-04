@@ -191,7 +191,7 @@ func (app *TeeChain) SetEpoch(epoch *model.EpochEnd, txn *types.Txn) error {
 	// Anchor the genesis-era group key/commits once (first SetEpoch). The auth seed
 	// is sealed under the genesis-era group pubkey and must stay decryptable after
 	// epoch rotation (shares come from the genesis-era commits), so we freeze them
-	// here and never re-encrypt the seed. See docs/auth/auth-seed-management-plan.md §5.
+	// here and never re-encrypt the seed. See docs/encryption-design.md §2.1.
 	if gpk, _ := txn.Get(dbstore.ComboNamespaceKey(GLOABL_STATE, DKG_GENESIS_PUB_KEY)); len(gpk) == 0 {
 		if err := txn.SetKey(GLOABL_STATE, DKG_GENESIS_PUB_KEY, epoch.DkgPub); err != nil {
 			return err

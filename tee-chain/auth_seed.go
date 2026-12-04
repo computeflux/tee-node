@@ -6,7 +6,7 @@ package teechain
 //
 // 共识路径不产生任何随机：seed 由链下生成，密文是调用方传入的确定性字节，合约只搬运。
 // 只有凑齐 ≥ 门限份额的节点集合才能重建 seed（信任边界收紧到「≥2/3+1 节点协同」）。
-// 设计见 docs/auth/auth-seed-management-plan.md。
+// 设计见 docs/encryption-design.md §4。
 
 import (
 	"bytes"

@@ -45,7 +45,7 @@ type RecoveryRequest struct {
 // 注意：这里**不存** JWTSecret / SeedSecret。种子密钥由链下生成后用创世世代
 // DKG 群公钥门限加密，密文存于 `seed`（AuthSeedStore）；各节点凑齐门限份额
 // 重加密后重建 seed，再派生各密钥域（见 pkg/services/auth/seed_derive.go 与
-// docs/auth/auth-seed-management-plan.md）。共识路径不产生任何随机。
+// docs/encryption-design.md §4）。共识路径不产生任何随机。
 // scale-codec-gen:generate
 type AuthConfig struct {
 	SMTPHost            string `json:"smtp_host"`

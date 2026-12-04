@@ -48,7 +48,7 @@ var (
 //
 // SeedSecret / KeyWrapSecret 不再来自链上明文：seed 以创世世代 DKG 群公钥门限加密存链，
 // DKG 就绪后各节点凑齐门限份额重建 seed，再派生密钥（见 seed_derive.go 与
-// docs/auth/auth-seed-management-plan.md）。DKG 未就绪（临时态）时只返回非密钥字段、
+// docs/encryption-design.md）。DKG 未就绪（临时态）时只返回非密钥字段、
 // 不缓存，待就绪后重试。JWTSecret 与未接线的 JWTService 已删除（密钥职责拆分，
 // 钱包 key-wrap 用独立的 KeyWrapSecret）。
 //

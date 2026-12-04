@@ -50,9 +50,12 @@
 - [`gateway/settlement-dual-storage-design.md`](gateway/settlement-dual-storage-design.md) — 结算双存储设计
 - [`gateway/optimizer-usage-risk-analysis.md`](gateway/optimizer-usage-risk-analysis.md) — Optimizer 用量风险分析
 
+- [`encryption-design.md`](encryption-design.md) — **链上加密存储设计（单一事实源）**：DKG 门限加密统一方案——双锚点模型（auth seed 锚创世 / provider key 锚 epoch）、密文结构、DEK LRU 缓存、派生标签规范、安全边界与验收标准
+
 ### 认证
 - [`auth/unified-auth-design.md`](auth/unified-auth-design.md) — 统一鉴权设计
-- [`auth/auth-seed-management-plan.md`](auth/auth-seed-management-plan.md) — Auth 密钥改造方案：DKG 门限密封 seed + 密钥职责拆分（JWTSecret → KeyWrapSecret）
+- [`encryption-design.md`](encryption-design.md) — **链上加密存储设计（单一事实源）**：DKG 门限加密统一方案——双锚点模型（auth seed 锚创世 / provider key 锚 epoch）、密文结构、DEK LRU 缓存、派生标签规范、安全边界与验收标准
+
 
 ### 安全与启动门控（新）
 - [`designs/tee-dkg-storage-key/module-feature-design.md`](designs/tee-dkg-storage-key/module-feature-design.md) — TEE + DKG 模块与功能点总设计方案

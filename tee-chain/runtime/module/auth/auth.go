@@ -19,7 +19,7 @@ type Auth struct {
 
 	config *store.StoreValue[AuthConfig]
 	// seed 是门限密封的 auth seed（密文 + seedCheck）。明文 seed 永不落链；
-	// 只有凑齐 DKG 门限份额的节点集合才能重建（见 docs/auth/auth-seed-management-plan.md）。
+	// 只有凑齐 DKG 门限份额的节点集合才能重建（见 docs/encryption-design.md §4）。
 	seed          *store.StoreValue[AuthSeedStore]
 	users         *store.StoreMapping[[]byte, UserInfo]
 	shareRoots    *store.StoreMapping[[]byte, []byte]

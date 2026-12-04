@@ -706,7 +706,7 @@ func TestWasmCodec_AuthConfig_SetAndGet(t *testing.T) {
 	require.Equal(t, cfgInput.TwitterClientID, rawCfg.TwitterClientID, "raw TwitterClientID mismatch")
 	require.Equal(t, cfgInput.TwitterClientID, rawCfg.TwitterClientID, "raw TwitterClientID mismatch")
 	require.Equal(t, cfgInput.TwitterRedirectURL, rawCfg.TwitterRedirectURL, "raw TwitterRedirectURL mismatch")
-	// JWTSecret/SeedSecret 已从合约移除（seed 改由门限密封，见 docs/auth/auth-seed-management-plan.md）。
+	// JWTSecret/SeedSecret 已从合约移除（seed 改由门限密封，见 docs/encryption-design.md §4）。
 	require.Equal(t, uint32(6), rawCfg.OTPLength, "raw OTPLength should be default 6")
 	require.Equal(t, uint32(5), rawCfg.OTPTTLMins, "raw OTPTTLMins should be default 5")
 

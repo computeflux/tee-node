@@ -94,6 +94,9 @@ func main() {
 		os.Exit(1)
 	}
 
+	// 检查代码版本
+	// TODO
+
 	chains.ConnectChain(chainEnv, nodePriv)
 
 	// TEE attestation verifier for p2p handshake.

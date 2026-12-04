@@ -91,7 +91,7 @@ func GetDkgCommits() (*dkgtypes.KyberPoints, error) {
 // GetGenesisDkgCommits returns the frozen genesis-era group commitments. The auth
 // seed's re-encryption replies are verified against these (same source as the
 // sealing pubkey), NOT the current epoch's — epoch rotation must not move the
-// anchor. See docs/auth/auth-seed-management-plan.md §5.
+// anchor. See docs/encryption-design.md §2.1.
 func GetGenesisDkgCommits() (*dkgtypes.KyberPoints, error) {
 	bt, err := store.SECRET_DB.GetKey(GLOABL_STATE, DKG_GENESIS_PUB_COMMITS)
 	if err != nil {
