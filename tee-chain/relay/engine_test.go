@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/computeflux/tee-provider/pkg/model"
-	store "github.com/computeflux/tee-provider/pkg/types"
+	store "github.com/computeflux/tee-provider/pkg/storage"
 	cstore "github.com/computeflux/tee-provider/tee-chain/runtime/store"
 	"github.com/stretchr/testify/require"
 )

@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	dbstore "github.com/computeflux/tee-provider/pkg/types"
+	dbstore "github.com/computeflux/tee-provider/pkg/storage"
 	contracts "github.com/computeflux/tee-provider/tee-chain/runtime"
 	"github.com/computeflux/tee-provider/tee-chain/runtime/module/gov"
 	cstore "github.com/computeflux/tee-provider/tee-chain/runtime/store"

@@ -15,9 +15,9 @@ import (
 	"github.com/cometbft/cometbft/proxy"
 	"github.com/cometbft/cometbft/version"
 	"github.com/computeflux/tee-provider/pkg/chains"
+	"github.com/computeflux/tee-provider/pkg/crypto"
 	"github.com/computeflux/tee-provider/pkg/dkg"
-	bftbrigde "github.com/computeflux/tee-provider/pkg/network/bft-brigde"
-	"github.com/computeflux/tee-provider/pkg/types/crypto"
+	bftbridge "github.com/computeflux/tee-provider/pkg/network/bft-bridge"
 	"github.com/computeflux/tee-provider/pkg/util"
 )
 
@@ -30,7 +30,7 @@ func InitTeeChain(
 	chainPort int,
 	light bool,
 	callback func(),
-) (func() (*nm.Node, error), *TeeChain, *bftbrigde.BTFReactor, error) {
+) (func() (*nm.Node, error), *TeeChain, *bftbridge.BTFReactor, error) {
 	if chains.MainChain == nil {
 		return nil, nil, nil, errors.New("MainChain is nil")
 	}
@@ -131,7 +131,7 @@ func InitTeeChain(
 	}
 
 	// add DKG to chain node
-	p2pReactor := bftbrigde.NewBTFReactor("DKG")
+	p2pReactor := bftbridge.NewBTFReactor("DKG")
 	if P2PKey != nil {
 		p2pReactor.SetID(P2PKey)
 	}

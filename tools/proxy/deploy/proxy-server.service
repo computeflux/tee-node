@@ -1,0 +1,21 @@
+[Unit]
+Description=nodeproxy public forwarder (L4 geo split)
+Documentation=file:///opt/nodeproxy/design.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/proxy-server -config /etc/nodeproxy/server.yaml
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+
+# 加固：只读系统、无新权限、独立 /tmp
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -89,11 +89,11 @@ func TestC2C_Dispatch_EndToEnd(t *testing.T) {
 	require.NoError(t, Mutation(module.NativeVersion, call, rt))
 
 	// 查询买方 credits：Release 后放款直接进 gateway credits（包内跨合约调用），
-	// c2c 不再维护 buyerBalance。
+	// c2c 不再维护 buyerBalance。AddCredit 发币按 0.01 计（×10000，见 gateway/c2c.go）。
 	gw := gateway.NewGateway(rt)
 	cred, err := gateway.GatewayQuery{Gateway: *gw}.GetCredit(c2cAddr(0x40))
 	require.NoError(t, err)
-	assert.Equal(t, int64(400), cred)
+	assert.Equal(t, int64(4_000_000), cred)
 
 	// 查询商户 escrow。
 	qCall := &store.InContractCall{Name: []byte("c2c"), Method: qSel("get_merchant_escrow"), Args: [][]byte{c2cScale(t, c2cAddr(0x30))}}

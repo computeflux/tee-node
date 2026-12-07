@@ -73,14 +73,14 @@ func TestGateway_BalanceChange_TransferCredit(t *testing.T) {
 }
 
 // TestGateway_BalanceChange_SettleUsage 结算发射两条 balance_change
-//（用户 -cost / provider owner +cost，一交易可多条）。
+// （用户 -cost / provider owner +cost，一交易可多条）。
 func TestGateway_BalanceChange_SettleUsage(t *testing.T) {
 	gw, rt := newTestGateway()
 	m := GatewayMutation{*gw}
 
 	owner := rt.Caller
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", nil, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
 
 	user := store.UniAddr{T: 1, V: []byte{0xAB}}
 	rt.System = true
@@ -124,7 +124,7 @@ func TestGateway_BalanceChange_Withdraw(t *testing.T) {
 	rt.Caller.T = 2
 	owner := rt.Caller
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", nil, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
 
 	user := store.UniAddr{T: 1, V: []byte{0xAB}}
 	rt.System = true
@@ -162,7 +162,7 @@ func TestGateway_BalanceChange_WithdrawalCancelled(t *testing.T) {
 	rt.Caller.T = 2
 	owner := rt.Caller
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", nil, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
 
 	user := store.UniAddr{T: 1, V: []byte{0xAB}}
 	rt.System = true
@@ -204,7 +204,7 @@ func TestGateway_BalanceChange_C2C(t *testing.T) {
 	rt.Caller.T = 2
 	owner := rt.Caller
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", nil, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
 
 	user := store.UniAddr{T: 1, V: []byte{0xAB}}
 	rt.System = true
@@ -244,7 +244,7 @@ func itoa(v uint64) string {
 }
 
 // TestGateway_BalanceChange_LargeValue 金额 ≥ 2^63 时，delta 仍为精确的无符号十进制
-//（不截断、不符号翻转）。旧实现用 int64(amount) 会在 ≥ 2^63 时翻成负数。
+// （不截断、不符号翻转）。旧实现用 int64(amount) 会在 ≥ 2^63 时翻成负数。
 func TestGateway_BalanceChange_LargeValue(t *testing.T) {
 	gw, rt := newTestGateway()
 	m := GatewayMutation{*gw}

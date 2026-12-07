@@ -100,7 +100,7 @@ The core of the subnet, implemented on top of CometBFT:
 | `pkg/chains` | Public chain interface abstraction (supports Substrate / any chain) |
 | `pkg/util` | Utility functions, logging, SS58 encoding |
 
-### 3. GraphQL API (`graph/`)
+### 3. GraphQL API (`pkg/api/graphql/`)
 
 Provides query and mutation interfaces for external clients:
 
@@ -591,7 +591,7 @@ tee-provider/
 │   │
 │   └── recovery/                    # Social recovery
 │
-├── graph/                           # GraphQL API (existing)
+├── pkg/api/graphql/                 # GraphQL API (existing)
 │   ├── mod.go
 │   ├── resolver.go
 │   ├── *.graphqls                   # Schema
@@ -677,7 +677,7 @@ go run main.go
 | Project | Relationship |
 |------|------|
 | **web3auth** | All `web3auth/back` functionality migrates into tee-provider's `services/auth/` and `services/wallet/`; `web3auth/front` stays unchanged, with API addresses pointing to tee-provider |
-| **token** | `token`'s relay and API management migrate into tee-provider's `services/gateway/`; the dashboard static pages are hosted by tee-provider; contract interactions reuse the existing `graph/contract.resolvers.go` |
+| **token** | `token`'s relay and API management migrate into tee-provider's `services/gateway/`; the dashboard static pages are hosted by tee-provider; contract interactions reuse the existing `pkg/api/graphql/contract.resolvers.go` |
 | **contract** | Contracts are deployed on the target chain; tee-provider interacts with them via the `pkg/chains` module. New Auth / Gateway related contracts added |
 | **dapp** | Frontend unchanged; API base address points to any node of the tee-provider subnet |
 | **dashboard** | Admin panel unchanged; API base address points to the tee-provider subnet |

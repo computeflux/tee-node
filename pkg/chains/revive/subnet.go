@@ -6,8 +6,8 @@ import (
 	"math/big"
 
 	"github.com/centrifuge/go-substrate-rpc-client/v4/types"
-	"github.com/computeflux/tee-provider/pkg/types/chaintypes"
-	"github.com/computeflux/tee-provider/pkg/types/crypto"
+	"github.com/computeflux/tee-provider/pkg/chaintypes"
+	"github.com/computeflux/tee-provider/pkg/crypto"
 	chain "github.com/wetee-dao/ink.go"
 )
 

@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	teecrypto "github.com/computeflux/tee-provider/pkg/crypto"
 	"github.com/computeflux/tee-provider/pkg/model"
-	dbstore "github.com/computeflux/tee-provider/pkg/types"
-	teecrypto "github.com/computeflux/tee-provider/pkg/types/crypto"
+	dbstore "github.com/computeflux/tee-provider/pkg/storage"
 	"github.com/computeflux/tee-provider/pkg/util"
 	"github.com/computeflux/tee-provider/tee-chain/runtime/module/batch"
 	"github.com/computeflux/tee-provider/tee-chain/runtime/store"

@@ -607,22 +607,18 @@ func TestWasmCodec_AuthConfig_SetAndGet(t *testing.T) {
 
 	// 构造完整的配置参数
 	cfgInput := auth.AuthConfig{
-		SMTPHost:            "smtp.example.com",
-		SMTPPort:            587,
-		SMTPUser:            "admin",
-		SMTPPassword:        "secret123",
-		SMTPFrom:            "no-reply@example.com",
-		SMTPFromName:        "MyApp",
-		MockEmail:           true,
-		GoogleClientID:      "google-id",
-		GoogleClientSecret:  "google-secret",
-		GoogleRedirectURL:   "https://app.com/auth/google/callback",
-		GitHubClientID:      "github-id",
-		GitHubClientSecret:  "github-secret",
-		GitHubRedirectURL:   "https://app.com/auth/github/callback",
-		TwitterClientID:     "twitter-id",
-		TwitterClientSecret: "twitter-secret",
-		TwitterRedirectURL:  "https://app.com/auth/twitter/callback",
+		SMTPHost:           "smtp.example.com",
+		SMTPPort:           587,
+		SMTPUser:           "admin",
+		SMTPFrom:           "no-reply@example.com",
+		SMTPFromName:       "MyApp",
+		MockEmail:          true,
+		GoogleClientID:     "google-id",
+		GoogleRedirectURL:  "https://app.com/auth/google/callback",
+		GitHubClientID:     "github-id",
+		GitHubRedirectURL:  "https://app.com/auth/github/callback",
+		TwitterClientID:    "twitter-id",
+		TwitterRedirectURL: "https://app.com/auth/twitter/callback",
 	}
 
 	// 每个参数单独 SCALE 编码（与 WASM 合约解码方式一致）
@@ -630,18 +626,14 @@ func TestWasmCodec_AuthConfig_SetAndGet(t *testing.T) {
 		mustScaleEncode(t, cfgInput.SMTPHost),
 		mustScaleEncode(t, cfgInput.SMTPPort),
 		mustScaleEncode(t, cfgInput.SMTPUser),
-		mustScaleEncode(t, cfgInput.SMTPPassword),
 		mustScaleEncode(t, cfgInput.SMTPFrom),
 		mustScaleEncode(t, cfgInput.SMTPFromName),
 		mustScaleEncode(t, cfgInput.MockEmail),
 		mustScaleEncode(t, cfgInput.GoogleClientID),
-		mustScaleEncode(t, cfgInput.GoogleClientSecret),
 		mustScaleEncode(t, cfgInput.GoogleRedirectURL),
 		mustScaleEncode(t, cfgInput.GitHubClientID),
-		mustScaleEncode(t, cfgInput.GitHubClientSecret),
 		mustScaleEncode(t, cfgInput.GitHubRedirectURL),
 		mustScaleEncode(t, cfgInput.TwitterClientID),
-		mustScaleEncode(t, cfgInput.TwitterClientSecret),
 		mustScaleEncode(t, cfgInput.TwitterRedirectURL),
 	}
 
@@ -678,11 +670,7 @@ func TestWasmCodec_AuthConfig_SetAndGet(t *testing.T) {
 	require.Equal(t, cfgInput.TwitterClientID, cfgOut.TwitterClientID, "TwitterClientID mismatch")
 	require.Equal(t, cfgInput.TwitterRedirectURL, cfgOut.TwitterRedirectURL, "TwitterRedirectURL mismatch")
 
-	// 敏感字段应被脱敏（maskIfNonEmpty: s[:2]+"****"+s[len(s)-2:]）
-	require.Equal(t, "se****23", cfgOut.SMTPPassword, "SMTPPassword should be masked")
-	require.Equal(t, "go****et", cfgOut.GoogleClientSecret, "GoogleClientSecret should be masked")
-	require.Equal(t, "gi****et", cfgOut.GitHubClientSecret, "GitHubClientSecret should be masked")
-	require.Equal(t, "tw****et", cfgOut.TwitterClientSecret, "TwitterClientSecret should be masked")
+	// 敏感字段已从合约结构移除（改为门限加密 blob，见 docs/encryption-design.md §6）。
 
 	// 通过 Go 侧直接读取原始配置，验证全部字段（密钥字段已由 seed store 门限密封取代）
 	ins := auth.NewAuth(api)
@@ -693,15 +681,12 @@ func TestWasmCodec_AuthConfig_SetAndGet(t *testing.T) {
 	require.Equal(t, cfgInput.SMTPHost, rawCfg.SMTPHost, "raw SMTPHost mismatch")
 	require.Equal(t, cfgInput.SMTPPort, rawCfg.SMTPPort, "raw SMTPPort mismatch")
 	require.Equal(t, cfgInput.SMTPUser, rawCfg.SMTPUser, "raw SMTPUser mismatch")
-	require.Equal(t, cfgInput.SMTPPassword, rawCfg.SMTPPassword, "raw SMTPPassword mismatch")
 	require.Equal(t, cfgInput.SMTPFrom, rawCfg.SMTPFrom, "raw SMTPFrom mismatch")
 	require.Equal(t, cfgInput.SMTPFromName, rawCfg.SMTPFromName, "raw SMTPFromName mismatch")
 	require.Equal(t, cfgInput.MockEmail, rawCfg.MockEmail, "raw MockEmail mismatch")
 	require.Equal(t, cfgInput.GoogleClientID, rawCfg.GoogleClientID, "raw GoogleClientID mismatch")
-	require.Equal(t, cfgInput.GoogleClientSecret, rawCfg.GoogleClientSecret, "raw GoogleClientSecret mismatch")
 	require.Equal(t, cfgInput.GoogleRedirectURL, rawCfg.GoogleRedirectURL, "raw GoogleRedirectURL mismatch")
 	require.Equal(t, cfgInput.GitHubClientID, rawCfg.GitHubClientID, "raw GitHubClientID mismatch")
-	require.Equal(t, cfgInput.GitHubClientSecret, rawCfg.GitHubClientSecret, "raw GitHubClientSecret mismatch")
 	require.Equal(t, cfgInput.GitHubRedirectURL, rawCfg.GitHubRedirectURL, "raw GitHubRedirectURL mismatch")
 	require.Equal(t, cfgInput.TwitterClientID, rawCfg.TwitterClientID, "raw TwitterClientID mismatch")
 	require.Equal(t, cfgInput.TwitterClientID, rawCfg.TwitterClientID, "raw TwitterClientID mismatch")

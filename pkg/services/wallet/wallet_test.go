@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/computeflux/tee-provider/pkg/services/auth"
-	store "github.com/computeflux/tee-provider/pkg/types"
+	store "github.com/computeflux/tee-provider/pkg/storage"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	ethcrypto "github.com/ethereum/go-ethereum/crypto"

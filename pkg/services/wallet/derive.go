@@ -15,8 +15,9 @@ import (
 
 	ethcrypto "github.com/ethereum/go-ethereum/crypto"
 
+	contract "github.com/computeflux/tee-provider/pkg/contract"
 	"github.com/computeflux/tee-provider/pkg/services/auth"
-	"github.com/computeflux/tee-provider/pkg/types"
+	types "github.com/computeflux/tee-provider/pkg/storage"
 	teechain "github.com/computeflux/tee-provider/tee-chain"
 )
 
@@ -121,7 +122,7 @@ func (s *WalletService) HasEncryptedKey(email string) bool {
 func (s *WalletService) getEncryptedKey(email string) (*types.EncryptedKey, error) {
 	// 1. 链上合约为数据源（跨节点同步）
 	if s.tc != nil {
-		rec, err := teechain.AuthGetPrivateKey(s.tc, "private_key:"+email)
+		rec, err := contract.AuthGetPrivateKey(s.tc, "private_key:"+email)
 		if err == nil && rec != nil && len(rec.Ciphertext) > 0 {
 			var key types.EncryptedKey
 			if json.Unmarshal(rec.Ciphertext, &key) == nil {
@@ -157,7 +158,7 @@ func (s *WalletService) persistEncryptedKeyToChain(email string, record *types.E
 			if i > 0 {
 				time.Sleep(time.Duration(i) * 500 * time.Millisecond)
 			}
-			if err := teechain.AuthStorePrivateKey(s.tc, key, plain); err == nil {
+			if err := contract.AuthStorePrivateKey(s.tc, key, plain); err == nil {
 				return
 			}
 		}

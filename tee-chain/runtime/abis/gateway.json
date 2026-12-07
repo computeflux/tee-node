@@ -23,7 +23,7 @@
         "displayName": [
           "Balance"
         ],
-        "type": 76
+        "type": 77
       },
       "blockNumber": {
         "displayName": [
@@ -35,7 +35,7 @@
         "displayName": [
           "Hash"
         ],
-        "type": 77
+        "type": 78
       },
       "nativeToEthRatio": 100000000,
       "staticBufferSize": 16384,
@@ -94,7 +94,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           }
         ],
@@ -134,7 +134,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 24
+          "type": 25
         },
         "selector": "0x04601fca"
       },
@@ -149,56 +149,9 @@
           "displayName": [
             "Result"
           ],
-          "type": 32
+          "type": 33
         },
         "selector": "0x05edbaf5"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "model_i_d",
-            "type": {
-              "displayName": [
-                "u64"
-              ],
-              "type": 3
-            }
-          },
-          {
-            "docs": [],
-            "label": "index",
-            "type": {
-              "displayName": [
-                "i64"
-              ],
-              "type": 4
-            }
-          },
-          {
-            "docs": [],
-            "label": "new_api_key",
-            "type": {
-              "displayName": [
-                "string"
-              ],
-              "type": 14
-            }
-          }
-        ],
-        "default": false,
-        "docs": [],
-        "label": "update_model_a_p_i_key_ref",
-        "mutates": true,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "ink",
-            "MessageResult"
-          ],
-          "type": 11
-        },
-        "selector": "0x09b87688"
       },
       {
         "args": [
@@ -219,7 +172,7 @@
               "displayName": [
                 "Vec"
               ],
-              "type": 15
+              "type": 14
             }
           },
           {
@@ -249,7 +202,7 @@
               "displayName": [
                 "Vec"
               ],
-              "type": 15
+              "type": 14
             }
           }
         ],
@@ -286,7 +239,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           },
           {
@@ -296,7 +249,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           },
           {
@@ -306,7 +259,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           },
           {
@@ -316,7 +269,7 @@
               "displayName": [
                 "Vec"
               ],
-              "type": 20
+              "type": 21
             }
           },
           {
@@ -453,7 +406,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           },
           {
@@ -493,7 +446,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           }
         ],
@@ -515,49 +468,12 @@
         "args": [
           {
             "docs": [],
-            "label": "model_i_d",
-            "type": {
-              "displayName": [
-                "u64"
-              ],
-              "type": 3
-            }
-          },
-          {
-            "docs": [],
-            "label": "index",
-            "type": {
-              "displayName": [
-                "i64"
-              ],
-              "type": 4
-            }
-          }
-        ],
-        "default": false,
-        "docs": [],
-        "label": "delete_model_a_p_i_key_ref",
-        "mutates": true,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "ink",
-            "MessageResult"
-          ],
-          "type": 11
-        },
-        "selector": "0x31df1bb3"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
             "label": "name",
             "type": {
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           },
           {
@@ -627,17 +543,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
-            }
-          },
-          {
-            "docs": [],
-            "label": "api_keys",
-            "type": {
-              "displayName": [
-                "Vec"
-              ],
-              "type": 16
+              "type": 15
             }
           },
           {
@@ -677,7 +583,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           }
         ],
@@ -751,7 +657,7 @@
               "displayName": [
                 "Vec"
               ],
-              "type": 15
+              "type": 14
             }
           },
           {
@@ -811,7 +717,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 69
+          "type": 70
         },
         "selector": "0x36e09037"
       },
@@ -844,7 +750,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           }
         ],
@@ -884,9 +790,36 @@
           "displayName": [
             "Result"
           ],
-          "type": 23
+          "type": 24
         },
         "selector": "0x42cc03e6"
+      },
+      {
+        "args": [
+          {
+            "docs": [],
+            "label": "key",
+            "type": {
+              "displayName": [
+                "EncryptedProviderKey"
+              ],
+              "type": 16
+            }
+          }
+        ],
+        "default": false,
+        "docs": [],
+        "label": "put_provider_key",
+        "mutates": true,
+        "payable": false,
+        "returnType": {
+          "displayName": [
+            "ink",
+            "MessageResult"
+          ],
+          "type": 11
+        },
+        "selector": "0x43d8e9bf"
       },
       {
         "args": [
@@ -936,7 +869,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 32
+          "type": 33
         },
         "selector": "0x467c95d9"
       },
@@ -959,7 +892,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           }
         ],
@@ -996,7 +929,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           },
           {
@@ -1076,7 +1009,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 50
+          "type": 51
         },
         "selector": "0x4c869fc8"
       },
@@ -1138,9 +1071,36 @@
           "displayName": [
             "Result"
           ],
-          "type": 35
+          "type": 36
         },
         "selector": "0x546c35dd"
+      },
+      {
+        "args": [
+          {
+            "docs": [],
+            "label": "key_i_d",
+            "type": {
+              "displayName": [
+                "u64"
+              ],
+              "type": 3
+            }
+          }
+        ],
+        "default": false,
+        "docs": [],
+        "label": "delete_provider_key",
+        "mutates": true,
+        "payable": false,
+        "returnType": {
+          "displayName": [
+            "ink",
+            "MessageResult"
+          ],
+          "type": 11
+        },
+        "selector": "0x54a24008"
       },
       {
         "args": [
@@ -1151,7 +1111,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           },
           {
@@ -1230,7 +1190,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 45
+          "type": 46
         },
         "selector": "0x55c04847"
       },
@@ -1276,7 +1236,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 61
+          "type": 62
         },
         "selector": "0x56b906c0"
       },
@@ -1302,7 +1262,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 41
+          "type": 42
         },
         "selector": "0x59d9424a"
       },
@@ -1405,7 +1365,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 63
+          "type": 64
         },
         "selector": "0x60d00c96"
       },
@@ -1441,7 +1401,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 67
+          "type": 68
         },
         "selector": "0x612278f9"
       },
@@ -1491,7 +1451,7 @@
               "displayName": [
                 "Vec"
               ],
-              "type": 19
+              "type": 20
             }
           }
         ],
@@ -1578,7 +1538,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 55
+          "type": 56
         },
         "selector": "0x74d599fb"
       },
@@ -1618,7 +1578,7 @@
               "displayName": [
                 "Vec"
               ],
-              "type": 15
+              "type": 14
             }
           }
         ],
@@ -1645,7 +1605,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           },
           {
@@ -1655,7 +1615,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           },
           {
@@ -1665,7 +1625,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           },
           {
@@ -1745,9 +1705,36 @@
           "displayName": [
             "Result"
           ],
-          "type": 75
+          "type": 76
         },
         "selector": "0x85861b7d"
+      },
+      {
+        "args": [
+          {
+            "docs": [],
+            "label": "model_i_d",
+            "type": {
+              "displayName": [
+                "u64"
+              ],
+              "type": 3
+            }
+          }
+        ],
+        "default": false,
+        "docs": [],
+        "label": "delete_provider_keys_of_model",
+        "mutates": true,
+        "payable": false,
+        "returnType": {
+          "displayName": [
+            "ink",
+            "MessageResult"
+          ],
+          "type": 11
+        },
+        "selector": "0x86768ee6"
       },
       {
         "args": [
@@ -1798,7 +1785,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 73
+          "type": 74
         },
         "selector": "0x8a767340"
       },
@@ -1811,7 +1798,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           }
         ],
@@ -1824,7 +1811,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 52
+          "type": 53
         },
         "selector": "0x8f22ff1f"
       },
@@ -1927,7 +1914,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 67
+          "type": 68
         },
         "selector": "0x9fd4880b"
       },
@@ -1940,7 +1927,7 @@
               "displayName": [
                 "Vec"
               ],
-              "type": 20
+              "type": 21
             }
           }
         ],
@@ -1953,7 +1940,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 39
+          "type": 40
         },
         "selector": "0xa1119c12"
       },
@@ -1999,7 +1986,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 29
+          "type": 30
         },
         "selector": "0xa996d748"
       },
@@ -2045,7 +2032,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 58
+          "type": 59
         },
         "selector": "0xabd16282"
       },
@@ -2071,7 +2058,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 32
+          "type": 33
         },
         "selector": "0xad4c38cd"
       },
@@ -2097,7 +2084,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 42
+          "type": 43
         },
         "selector": "0xb34c16d8"
       },
@@ -2120,7 +2107,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           }
         ],
@@ -2133,7 +2120,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 31
+          "type": 32
         },
         "selector": "0xb51e556b"
       },
@@ -2169,7 +2156,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 65
+          "type": 66
         },
         "selector": "0xbd24209b"
       },
@@ -2232,7 +2219,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 41
+          "type": 42
         },
         "selector": "0xc1511fbf"
       },
@@ -2308,7 +2295,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 39
+          "type": 40
         },
         "selector": "0xc3ef490c"
       },
@@ -2321,7 +2308,7 @@
               "displayName": [
                 "Vec"
               ],
-              "type": 15
+              "type": 14
             }
           }
         ],
@@ -2334,7 +2321,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 70
+          "type": 71
         },
         "selector": "0xc533a84f"
       },
@@ -2380,7 +2367,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 48
+          "type": 49
         },
         "selector": "0xc89f2f8f"
       },
@@ -2433,7 +2420,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 63
+          "type": 64
         },
         "selector": "0xcd2ef88d"
       },
@@ -2506,7 +2493,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 26
+          "type": 27
         },
         "selector": "0xd3ff81e9"
       },
@@ -2606,46 +2593,9 @@
           "displayName": [
             "Result"
           ],
-          "type": 63
+          "type": 64
         },
         "selector": "0xdaa1c2d5"
-      },
-      {
-        "args": [
-          {
-            "docs": [],
-            "label": "model_i_d",
-            "type": {
-              "displayName": [
-                "u64"
-              ],
-              "type": 3
-            }
-          },
-          {
-            "docs": [],
-            "label": "api_key",
-            "type": {
-              "displayName": [
-                "string"
-              ],
-              "type": 14
-            }
-          }
-        ],
-        "default": false,
-        "docs": [],
-        "label": "add_model_a_p_i_key_ref",
-        "mutates": true,
-        "payable": false,
-        "returnType": {
-          "displayName": [
-            "ink",
-            "MessageResult"
-          ],
-          "type": 11
-        },
-        "selector": "0xe21a5089"
       },
       {
         "args": [
@@ -2656,7 +2606,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           }
         ],
@@ -2669,7 +2619,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 44
+          "type": 45
         },
         "selector": "0xe2a8c1e4"
       },
@@ -2682,7 +2632,7 @@
               "displayName": [
                 "Vec"
               ],
-              "type": 15
+              "type": 14
             }
           },
           {
@@ -2692,7 +2642,7 @@
               "displayName": [
                 "string"
               ],
-              "type": 14
+              "type": 15
             }
           },
           {
@@ -2899,16 +2849,21 @@
               {
                 "fields": [],
                 "index": 5,
-                "name": "ProviderNotFound"
+                "name": "ProviderKeyNotFound"
               },
               {
                 "fields": [],
                 "index": 6,
-                "name": "RouteNotFound"
+                "name": "ProviderNotFound"
               },
               {
                 "fields": [],
                 "index": 7,
+                "name": "RouteNotFound"
+              },
+              {
+                "fields": [],
+                "index": 8,
                 "name": "ZeroAmount"
               }
             ]
@@ -2999,8 +2954,14 @@
             "type": 0
           }
         },
+        "params": [
+          {
+            "name": "T",
+            "type": 0
+          }
+        ],
         "path": [
-          "string"
+          "Vec"
         ]
       }
     },
@@ -3012,19 +2973,47 @@
             "type": 0
           }
         },
-        "params": [
-          {
-            "name": "T",
-            "type": 0
-          }
-        ],
         "path": [
-          "Vec"
+          "string"
         ]
       }
     },
     {
       "id": 16,
+      "type": {
+        "def": {
+          "composite": {
+            "fields": [
+              {
+                "name": "ModelID",
+                "type": 3
+              },
+              {
+                "name": "ProviderID",
+                "type": 3
+              },
+              {
+                "name": "KeyID",
+                "type": 3
+              },
+              {
+                "name": "EncCmt",
+                "type": 14
+              },
+              {
+                "name": "EncScrt",
+                "type": 17
+              }
+            ]
+          }
+        },
+        "path": [
+          "EncryptedProviderKey"
+        ]
+      }
+    },
+    {
+      "id": 17,
       "type": {
         "def": {
           "sequence": {
@@ -3043,7 +3032,7 @@
       }
     },
     {
-      "id": 17,
+      "id": 18,
       "type": {
         "def": {
           "composite": {
@@ -3054,7 +3043,7 @@
               },
               {
                 "name": "RouteID",
-                "type": 18
+                "type": 19
               },
               {
                 "name": "ProviderID",
@@ -3086,7 +3075,7 @@
               },
               {
                 "name": "Nonce",
-                "type": 15
+                "type": 14
               }
             ]
           }
@@ -3097,7 +3086,7 @@
       }
     },
     {
-      "id": 18,
+      "id": 19,
       "type": {
         "def": {
           "variant": {
@@ -3130,36 +3119,17 @@
       }
     },
     {
-      "id": 19,
-      "type": {
-        "def": {
-          "sequence": {
-            "type": 17
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 17
-          }
-        ],
-        "path": [
-          "Vec"
-        ]
-      }
-    },
-    {
       "id": 20,
       "type": {
         "def": {
           "sequence": {
-            "type": 3
+            "type": 18
           }
         },
         "params": [
           {
             "name": "T",
-            "type": 3
+            "type": 18
           }
         ],
         "path": [
@@ -3171,6 +3141,25 @@
       "id": 21,
       "type": {
         "def": {
+          "sequence": {
+            "type": 3
+          }
+        },
+        "params": [
+          {
+            "name": "T",
+            "type": 3
+          }
+        ],
+        "path": [
+          "Vec"
+        ]
+      }
+    },
+    {
+      "id": 22,
+      "type": {
+        "def": {
           "composite": {
             "fields": [
               {
@@ -3179,7 +3168,7 @@
               },
               {
                 "name": "Prefix",
-                "type": 14
+                "type": 15
               },
               {
                 "name": "Owner",
@@ -3187,7 +3176,7 @@
               },
               {
                 "name": "KeyHash",
-                "type": 15
+                "type": 14
               },
               {
                 "name": "RateLimit",
@@ -3210,17 +3199,17 @@
       }
     },
     {
-      "id": 22,
+      "id": 23,
       "type": {
         "def": {
           "sequence": {
-            "type": 21
+            "type": 22
           }
         },
         "params": [
           {
             "name": "T",
-            "type": 21
+            "type": 22
           }
         ],
         "path": [
@@ -3229,7 +3218,7 @@
       }
     },
     {
-      "id": 23,
+      "id": 24,
       "type": {
         "def": {
           "variant": {
@@ -3237,7 +3226,7 @@
               {
                 "fields": [
                   {
-                    "type": 22
+                    "type": 23
                   }
                 ],
                 "index": 0,
@@ -3258,7 +3247,7 @@
         "params": [
           {
             "name": "T",
-            "type": 22
+            "type": 23
           },
           {
             "name": "E",
@@ -3271,7 +3260,7 @@
       }
     },
     {
-      "id": 24,
+      "id": 25,
       "type": {
         "def": {
           "variant": {
@@ -3313,14 +3302,14 @@
       }
     },
     {
-      "id": 25,
+      "id": 26,
       "type": {
         "def": {
           "composite": {
             "fields": [
               {
                 "name": "Name",
-                "type": 14
+                "type": 15
               },
               {
                 "name": "Owner",
@@ -3356,7 +3345,7 @@
               },
               {
                 "name": "Meta",
-                "type": 14
+                "type": 15
               },
               {
                 "name": "ModelType",
@@ -3368,11 +3357,7 @@
               },
               {
                 "name": "URIS",
-                "type": 14
-              },
-              {
-                "name": "APIKeys",
-                "type": 16
+                "type": 15
               },
               {
                 "name": "MaxConcurrency",
@@ -3411,7 +3396,7 @@
       }
     },
     {
-      "id": 26,
+      "id": 27,
       "type": {
         "def": {
           "variant": {
@@ -3419,7 +3404,7 @@
               {
                 "fields": [
                   {
-                    "type": 25
+                    "type": 26
                   }
                 ],
                 "index": 0,
@@ -3440,7 +3425,7 @@
         "params": [
           {
             "name": "T",
-            "type": 25
+            "type": 26
           },
           {
             "name": "E",
@@ -3453,7 +3438,7 @@
       }
     },
     {
-      "id": 27,
+      "id": 28,
       "type": {
         "def": {
           "composite": {
@@ -3472,7 +3457,7 @@
               },
               {
                 "name": "Detail",
-                "type": 14
+                "type": 15
               },
               {
                 "name": "CreatedAt",
@@ -3487,17 +3472,17 @@
       }
     },
     {
-      "id": 28,
+      "id": 29,
       "type": {
         "def": {
           "sequence": {
-            "type": 27
+            "type": 28
           }
         },
         "params": [
           {
             "name": "T",
-            "type": 27
+            "type": 28
           }
         ],
         "path": [
@@ -3506,7 +3491,7 @@
       }
     },
     {
-      "id": 29,
+      "id": 30,
       "type": {
         "def": {
           "variant": {
@@ -3514,7 +3499,7 @@
               {
                 "fields": [
                   {
-                    "type": 28
+                    "type": 29
                   }
                 ],
                 "index": 0,
@@ -3535,7 +3520,7 @@
         "params": [
           {
             "name": "T",
-            "type": 28
+            "type": 29
           },
           {
             "name": "E",
@@ -3548,7 +3533,7 @@
       }
     },
     {
-      "id": 30,
+      "id": 31,
       "type": {
         "def": {
           "composite": {
@@ -3559,7 +3544,7 @@
               },
               {
                 "name": "Data",
-                "type": 25
+                "type": 26
               }
             ]
           }
@@ -3570,7 +3555,7 @@
       }
     },
     {
-      "id": 31,
+      "id": 32,
       "type": {
         "def": {
           "variant": {
@@ -3578,7 +3563,7 @@
               {
                 "fields": [
                   {
-                    "type": 30
+                    "type": 31
                   }
                 ],
                 "index": 0,
@@ -3599,7 +3584,7 @@
         "params": [
           {
             "name": "T",
-            "type": 30
+            "type": 31
           },
           {
             "name": "E",
@@ -3612,7 +3597,7 @@
       }
     },
     {
-      "id": 32,
+      "id": 33,
       "type": {
         "def": {
           "variant": {
@@ -3654,7 +3639,7 @@
       }
     },
     {
-      "id": 33,
+      "id": 34,
       "type": {
         "def": {
           "composite": {
@@ -3669,7 +3654,7 @@
               },
               {
                 "name": "Reason",
-                "type": 14
+                "type": 15
               },
               {
                 "name": "Resolved",
@@ -3688,17 +3673,17 @@
       }
     },
     {
-      "id": 34,
+      "id": 35,
       "type": {
         "def": {
           "sequence": {
-            "type": 33
+            "type": 34
           }
         },
         "params": [
           {
             "name": "T",
-            "type": 33
+            "type": 34
           }
         ],
         "path": [
@@ -3707,7 +3692,7 @@
       }
     },
     {
-      "id": 35,
+      "id": 36,
       "type": {
         "def": {
           "variant": {
@@ -3715,7 +3700,7 @@
               {
                 "fields": [
                   {
-                    "type": 34
+                    "type": 35
                   }
                 ],
                 "index": 0,
@@ -3736,7 +3721,7 @@
         "params": [
           {
             "name": "T",
-            "type": 34
+            "type": 35
           },
           {
             "name": "E",
@@ -3749,7 +3734,7 @@
       }
     },
     {
-      "id": 36,
+      "id": 37,
       "type": {
         "def": {
           "composite": {
@@ -3760,11 +3745,11 @@
               },
               {
                 "name": "Model",
-                "type": 25
+                "type": 26
               },
               {
                 "name": "Provider",
-                "type": 37
+                "type": 38
               }
             ]
           }
@@ -3775,7 +3760,7 @@
       }
     },
     {
-      "id": 37,
+      "id": 38,
       "type": {
         "def": {
           "composite": {
@@ -3786,19 +3771,19 @@
               },
               {
                 "name": "Name",
-                "type": 14
+                "type": 15
               },
               {
                 "name": "LogoURL",
-                "type": 14
+                "type": 15
               },
               {
                 "name": "Description",
-                "type": 14
+                "type": 15
               },
               {
                 "name": "ModelIds",
-                "type": 20
+                "type": 21
               },
               {
                 "name": "Region",
@@ -3849,17 +3834,17 @@
       }
     },
     {
-      "id": 38,
+      "id": 39,
       "type": {
         "def": {
           "sequence": {
-            "type": 36
+            "type": 37
           }
         },
         "params": [
           {
             "name": "T",
-            "type": 36
+            "type": 37
           }
         ],
         "path": [
@@ -3868,7 +3853,110 @@
       }
     },
     {
-      "id": 39,
+      "id": 40,
+      "type": {
+        "def": {
+          "variant": {
+            "variants": [
+              {
+                "fields": [
+                  {
+                    "type": 39
+                  }
+                ],
+                "index": 0,
+                "name": "Ok"
+              },
+              {
+                "fields": [
+                  {
+                    "type": 9
+                  }
+                ],
+                "index": 1,
+                "name": "Err"
+              }
+            ]
+          }
+        },
+        "params": [
+          {
+            "name": "T",
+            "type": 39
+          },
+          {
+            "name": "E",
+            "type": 9
+          }
+        ],
+        "path": [
+          "Result"
+        ]
+      }
+    },
+    {
+      "id": 41,
+      "type": {
+        "def": {
+          "sequence": {
+            "type": 26
+          }
+        },
+        "params": [
+          {
+            "name": "T",
+            "type": 26
+          }
+        ],
+        "path": [
+          "Vec"
+        ]
+      }
+    },
+    {
+      "id": 42,
+      "type": {
+        "def": {
+          "variant": {
+            "variants": [
+              {
+                "fields": [
+                  {
+                    "type": 41
+                  }
+                ],
+                "index": 0,
+                "name": "Ok"
+              },
+              {
+                "fields": [
+                  {
+                    "type": 9
+                  }
+                ],
+                "index": 1,
+                "name": "Err"
+              }
+            ]
+          }
+        },
+        "params": [
+          {
+            "name": "T",
+            "type": 41
+          },
+          {
+            "name": "E",
+            "type": 9
+          }
+        ],
+        "path": [
+          "Result"
+        ]
+      }
+    },
+    {
+      "id": 43,
       "type": {
         "def": {
           "variant": {
@@ -3910,110 +3998,7 @@
       }
     },
     {
-      "id": 40,
-      "type": {
-        "def": {
-          "sequence": {
-            "type": 25
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 25
-          }
-        ],
-        "path": [
-          "Vec"
-        ]
-      }
-    },
-    {
-      "id": 41,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 40
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 9
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 40
-          },
-          {
-            "name": "E",
-            "type": 9
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
-      "id": 42,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 37
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 9
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 37
-          },
-          {
-            "name": "E",
-            "type": 9
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
-      "id": 43,
+      "id": 44,
       "type": {
         "def": {
           "composite": {
@@ -4024,55 +4009,13 @@
               },
               {
                 "name": "Data",
-                "type": 37
+                "type": 38
               }
             ]
           }
         },
         "path": [
           "ProviderInfoWithID"
-        ]
-      }
-    },
-    {
-      "id": 44,
-      "type": {
-        "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 43
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 9
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 43
-          },
-          {
-            "name": "E",
-            "type": 9
-          }
-        ],
-        "path": [
-          "Result"
         ]
       }
     },
@@ -4085,7 +4028,7 @@
               {
                 "fields": [
                   {
-                    "type": 18
+                    "type": 44
                   }
                 ],
                 "index": 0,
@@ -4106,7 +4049,7 @@
         "params": [
           {
             "name": "T",
-            "type": 18
+            "type": 44
           },
           {
             "name": "E",
@@ -4120,6 +4063,48 @@
     },
     {
       "id": 46,
+      "type": {
+        "def": {
+          "variant": {
+            "variants": [
+              {
+                "fields": [
+                  {
+                    "type": 19
+                  }
+                ],
+                "index": 0,
+                "name": "Ok"
+              },
+              {
+                "fields": [
+                  {
+                    "type": 9
+                  }
+                ],
+                "index": 1,
+                "name": "Err"
+              }
+            ]
+          }
+        },
+        "params": [
+          {
+            "name": "T",
+            "type": 19
+          },
+          {
+            "name": "E",
+            "type": 9
+          }
+        ],
+        "path": [
+          "Result"
+        ]
+      }
+    },
+    {
+      "id": 47,
       "type": {
         "def": {
           "composite": {
@@ -4157,17 +4142,17 @@
       }
     },
     {
-      "id": 47,
+      "id": 48,
       "type": {
         "def": {
           "sequence": {
-            "type": 46
+            "type": 47
           }
         },
         "params": [
           {
             "name": "T",
-            "type": 46
+            "type": 47
           }
         ],
         "path": [
@@ -4176,7 +4161,7 @@
       }
     },
     {
-      "id": 48,
+      "id": 49,
       "type": {
         "def": {
           "variant": {
@@ -4184,7 +4169,7 @@
               {
                 "fields": [
                   {
-                    "type": 47
+                    "type": 48
                   }
                 ],
                 "index": 0,
@@ -4205,7 +4190,7 @@
         "params": [
           {
             "name": "T",
-            "type": 47
+            "type": 48
           },
           {
             "name": "E",
@@ -4218,14 +4203,14 @@
       }
     },
     {
-      "id": 49,
+      "id": 50,
       "type": {
         "def": {
           "composite": {
             "fields": [
               {
                 "name": "Name",
-                "type": 14
+                "type": 15
               },
               {
                 "name": "RouteType",
@@ -4245,7 +4230,7 @@
               },
               {
                 "name": "ModelIds",
-                "type": 20
+                "type": 21
               },
               {
                 "name": "IsActive",
@@ -4268,7 +4253,7 @@
       }
     },
     {
-      "id": 50,
+      "id": 51,
       "type": {
         "def": {
           "variant": {
@@ -4276,7 +4261,7 @@
               {
                 "fields": [
                   {
-                    "type": 49
+                    "type": 50
                   }
                 ],
                 "index": 0,
@@ -4297,7 +4282,7 @@
         "params": [
           {
             "name": "T",
-            "type": 49
+            "type": 50
           },
           {
             "name": "E",
@@ -4310,7 +4295,7 @@
       }
     },
     {
-      "id": 51,
+      "id": 52,
       "type": {
         "def": {
           "composite": {
@@ -4321,7 +4306,7 @@
               },
               {
                 "name": "Data",
-                "type": 49
+                "type": 50
               }
             ]
           }
@@ -4332,7 +4317,7 @@
       }
     },
     {
-      "id": 52,
+      "id": 53,
       "type": {
         "def": {
           "variant": {
@@ -4340,7 +4325,7 @@
               {
                 "fields": [
                   {
-                    "type": 51
+                    "type": 52
                   }
                 ],
                 "index": 0,
@@ -4361,7 +4346,7 @@
         "params": [
           {
             "name": "T",
-            "type": 51
+            "type": 52
           },
           {
             "name": "E",
@@ -4374,7 +4359,7 @@
       }
     },
     {
-      "id": 53,
+      "id": 54,
       "type": {
         "def": {
           "composite": {
@@ -4420,17 +4405,17 @@
       }
     },
     {
-      "id": 54,
+      "id": 55,
       "type": {
         "def": {
           "sequence": {
-            "type": 53
+            "type": 54
           }
         },
         "params": [
           {
             "name": "T",
-            "type": 53
+            "type": 54
           }
         ],
         "path": [
@@ -4439,7 +4424,7 @@
       }
     },
     {
-      "id": 55,
+      "id": 56,
       "type": {
         "def": {
           "variant": {
@@ -4447,7 +4432,7 @@
               {
                 "fields": [
                   {
-                    "type": 54
+                    "type": 55
                   }
                 ],
                 "index": 0,
@@ -4468,7 +4453,7 @@
         "params": [
           {
             "name": "T",
-            "type": 54
+            "type": 55
           },
           {
             "name": "E",
@@ -4481,7 +4466,7 @@
       }
     },
     {
-      "id": 56,
+      "id": 57,
       "type": {
         "def": {
           "composite": {
@@ -4511,17 +4496,17 @@
       }
     },
     {
-      "id": 57,
+      "id": 58,
       "type": {
         "def": {
           "sequence": {
-            "type": 56
+            "type": 57
           }
         },
         "params": [
           {
             "name": "T",
-            "type": 56
+            "type": 57
           }
         ],
         "path": [
@@ -4530,7 +4515,7 @@
       }
     },
     {
-      "id": 58,
+      "id": 59,
       "type": {
         "def": {
           "variant": {
@@ -4538,7 +4523,7 @@
               {
                 "fields": [
                   {
-                    "type": 57
+                    "type": 58
                   }
                 ],
                 "index": 0,
@@ -4559,7 +4544,7 @@
         "params": [
           {
             "name": "T",
-            "type": 57
+            "type": 58
           },
           {
             "name": "E",
@@ -4572,7 +4557,7 @@
       }
     },
     {
-      "id": 59,
+      "id": 60,
       "type": {
         "def": {
           "composite": {
@@ -4622,63 +4607,21 @@
       }
     },
     {
-      "id": 60,
-      "type": {
-        "def": {
-          "sequence": {
-            "type": 59
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 59
-          }
-        ],
-        "path": [
-          "Vec"
-        ]
-      }
-    },
-    {
       "id": 61,
       "type": {
         "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 60
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 9
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
+          "sequence": {
+            "type": 60
           }
         },
         "params": [
           {
             "name": "T",
             "type": 60
-          },
-          {
-            "name": "E",
-            "type": 9
           }
         ],
         "path": [
-          "Result"
+          "Vec"
         ]
       }
     },
@@ -4686,18 +4629,41 @@
       "id": 62,
       "type": {
         "def": {
-          "sequence": {
-            "type": 30
+          "variant": {
+            "variants": [
+              {
+                "fields": [
+                  {
+                    "type": 61
+                  }
+                ],
+                "index": 0,
+                "name": "Ok"
+              },
+              {
+                "fields": [
+                  {
+                    "type": 9
+                  }
+                ],
+                "index": 1,
+                "name": "Err"
+              }
+            ]
           }
         },
         "params": [
           {
             "name": "T",
-            "type": 30
+            "type": 61
+          },
+          {
+            "name": "E",
+            "type": 9
           }
         ],
         "path": [
-          "Vec"
+          "Result"
         ]
       }
     },
@@ -4705,41 +4671,18 @@
       "id": 63,
       "type": {
         "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 62
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 9
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
+          "sequence": {
+            "type": 31
           }
         },
         "params": [
           {
             "name": "T",
-            "type": 62
-          },
-          {
-            "name": "E",
-            "type": 9
+            "type": 31
           }
         ],
         "path": [
-          "Result"
+          "Vec"
         ]
       }
     },
@@ -4747,18 +4690,41 @@
       "id": 64,
       "type": {
         "def": {
-          "sequence": {
-            "type": 43
+          "variant": {
+            "variants": [
+              {
+                "fields": [
+                  {
+                    "type": 63
+                  }
+                ],
+                "index": 0,
+                "name": "Ok"
+              },
+              {
+                "fields": [
+                  {
+                    "type": 9
+                  }
+                ],
+                "index": 1,
+                "name": "Err"
+              }
+            ]
           }
         },
         "params": [
           {
             "name": "T",
-            "type": 43
+            "type": 63
+          },
+          {
+            "name": "E",
+            "type": 9
           }
         ],
         "path": [
-          "Vec"
+          "Result"
         ]
       }
     },
@@ -4766,41 +4732,18 @@
       "id": 65,
       "type": {
         "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 64
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 9
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
+          "sequence": {
+            "type": 44
           }
         },
         "params": [
           {
             "name": "T",
-            "type": 64
-          },
-          {
-            "name": "E",
-            "type": 9
+            "type": 44
           }
         ],
         "path": [
-          "Result"
+          "Vec"
         ]
       }
     },
@@ -4808,18 +4751,41 @@
       "id": 66,
       "type": {
         "def": {
-          "sequence": {
-            "type": 51
+          "variant": {
+            "variants": [
+              {
+                "fields": [
+                  {
+                    "type": 65
+                  }
+                ],
+                "index": 0,
+                "name": "Ok"
+              },
+              {
+                "fields": [
+                  {
+                    "type": 9
+                  }
+                ],
+                "index": 1,
+                "name": "Err"
+              }
+            ]
           }
         },
         "params": [
           {
             "name": "T",
-            "type": 51
+            "type": 65
+          },
+          {
+            "name": "E",
+            "type": 9
           }
         ],
         "path": [
-          "Vec"
+          "Result"
         ]
       }
     },
@@ -4827,56 +4793,14 @@
       "id": 67,
       "type": {
         "def": {
-          "variant": {
-            "variants": [
-              {
-                "fields": [
-                  {
-                    "type": 66
-                  }
-                ],
-                "index": 0,
-                "name": "Ok"
-              },
-              {
-                "fields": [
-                  {
-                    "type": 9
-                  }
-                ],
-                "index": 1,
-                "name": "Err"
-              }
-            ]
-          }
-        },
-        "params": [
-          {
-            "name": "T",
-            "type": 66
-          },
-          {
-            "name": "E",
-            "type": 9
-          }
-        ],
-        "path": [
-          "Result"
-        ]
-      }
-    },
-    {
-      "id": 68,
-      "type": {
-        "def": {
           "sequence": {
-            "type": 37
+            "type": 52
           }
         },
         "params": [
           {
             "name": "T",
-            "type": 37
+            "type": 52
           }
         ],
         "path": [
@@ -4885,7 +4809,7 @@
       }
     },
     {
-      "id": 69,
+      "id": 68,
       "type": {
         "def": {
           "variant": {
@@ -4893,7 +4817,7 @@
               {
                 "fields": [
                   {
-                    "type": 68
+                    "type": 67
                   }
                 ],
                 "index": 0,
@@ -4914,7 +4838,7 @@
         "params": [
           {
             "name": "T",
-            "type": 68
+            "type": 67
           },
           {
             "name": "E",
@@ -4923,6 +4847,25 @@
         ],
         "path": [
           "Result"
+        ]
+      }
+    },
+    {
+      "id": 69,
+      "type": {
+        "def": {
+          "sequence": {
+            "type": 38
+          }
+        },
+        "params": [
+          {
+            "name": "T",
+            "type": 38
+          }
+        ],
+        "path": [
+          "Vec"
         ]
       }
     },
@@ -4935,7 +4878,7 @@
               {
                 "fields": [
                   {
-                    "type": 21
+                    "type": 69
                   }
                 ],
                 "index": 0,
@@ -4956,7 +4899,7 @@
         "params": [
           {
             "name": "T",
-            "type": 21
+            "type": 69
           },
           {
             "name": "E",
@@ -4972,6 +4915,48 @@
       "id": 71,
       "type": {
         "def": {
+          "variant": {
+            "variants": [
+              {
+                "fields": [
+                  {
+                    "type": 22
+                  }
+                ],
+                "index": 0,
+                "name": "Ok"
+              },
+              {
+                "fields": [
+                  {
+                    "type": 9
+                  }
+                ],
+                "index": 1,
+                "name": "Err"
+              }
+            ]
+          }
+        },
+        "params": [
+          {
+            "name": "T",
+            "type": 22
+          },
+          {
+            "name": "E",
+            "type": 9
+          }
+        ],
+        "path": [
+          "Result"
+        ]
+      }
+    },
+    {
+      "id": 72,
+      "type": {
+        "def": {
           "composite": {
             "fields": [
               {
@@ -4980,11 +4965,11 @@
               },
               {
                 "name": "Contract",
-                "type": 15
+                "type": 14
               },
               {
                 "name": "User",
-                "type": 72
+                "type": 73
               },
               {
                 "name": "Credit",
@@ -5007,7 +4992,7 @@
       }
     },
     {
-      "id": 72,
+      "id": 73,
       "type": {
         "def": {
           "composite": {
@@ -5018,7 +5003,7 @@
               },
               {
                 "name": "V",
-                "type": 15
+                "type": 14
               }
             ]
           }
@@ -5029,7 +5014,7 @@
       }
     },
     {
-      "id": 73,
+      "id": 74,
       "type": {
         "def": {
           "variant": {
@@ -5037,7 +5022,7 @@
               {
                 "fields": [
                   {
-                    "type": 71
+                    "type": 72
                   }
                 ],
                 "index": 0,
@@ -5058,7 +5043,7 @@
         "params": [
           {
             "name": "T",
-            "type": 71
+            "type": 72
           },
           {
             "name": "E",
@@ -5071,17 +5056,17 @@
       }
     },
     {
-      "id": 74,
+      "id": 75,
       "type": {
         "def": {
           "sequence": {
-            "type": 71
+            "type": 72
           }
         },
         "params": [
           {
             "name": "T",
-            "type": 71
+            "type": 72
           }
         ],
         "path": [
@@ -5090,7 +5075,7 @@
       }
     },
     {
-      "id": 75,
+      "id": 76,
       "type": {
         "def": {
           "variant": {
@@ -5098,7 +5083,7 @@
               {
                 "fields": [
                   {
-                    "type": 74
+                    "type": 75
                   }
                 ],
                 "index": 0,
@@ -5119,7 +5104,7 @@
         "params": [
           {
             "name": "T",
-            "type": 74
+            "type": 75
           },
           {
             "name": "E",
@@ -5132,7 +5117,7 @@
       }
     },
     {
-      "id": 76,
+      "id": 77,
       "type": {
         "def": {
           "primitive": "u128"
@@ -5143,7 +5128,7 @@
       }
     },
     {
-      "id": 77,
+      "id": 78,
       "type": {
         "def": {
           "composite": {

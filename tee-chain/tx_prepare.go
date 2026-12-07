@@ -6,7 +6,7 @@ import (
 
 	"github.com/computeflux/tee-provider/pkg/model"
 	"github.com/computeflux/tee-provider/pkg/model/protoio"
-	dbstore "github.com/computeflux/tee-provider/pkg/types"
+	dbstore "github.com/computeflux/tee-provider/pkg/storage"
 	"github.com/computeflux/tee-provider/pkg/util"
 )
 

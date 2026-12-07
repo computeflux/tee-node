@@ -1,0 +1,22 @@
+[Unit]
+Description=nodeproxy agent (tee-node sidecar, outbound tunnel)
+Documentation=file:///opt/nodeproxy/design.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/nodeproxy/agent.env
+ExecStart=/usr/local/bin/proxy-agent
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+
+# 加固：agent 只需外拨 + 回环，无入站端口
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

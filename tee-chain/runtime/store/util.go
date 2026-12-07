@@ -100,7 +100,7 @@ func toSnakeCase(s string) string {
 
 // ComboNamespaceKey joins a namespace and a key with the "_" separator. An empty
 // namespace means the key is already fully-qualified and is used verbatim
-// (same rule as pkg/types.comboKey).
+// (same rule as pkg/storage.comboKey).
 func ComboNamespaceKey(namespace, key string) []byte {
 	if namespace == "" {
 		return []byte(key)

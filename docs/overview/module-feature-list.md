@@ -111,7 +111,7 @@
 | **加密** | `encrypt.go` — 用户密码基 AES-GCM 私钥加密 |
 | **交易签名** | `signer.go` — Ethereum 交易签名（LegacyTx、EIP-155）、EIP-191 消息签名；支持加密密钥和种子派生双路径 |
 
-#### 2.8 AI API 中继（`pkg/services/gateway_relay/`）
+#### 2.8 AI API 中继（`pkg/services/gateway/adaptor/`）
 
 | 子模块 | 功能 |
 |--------|------|
@@ -131,7 +131,7 @@
 | 子模块 | 功能 |
 |--------|------|
 | **Auth 桥接** | `pkg/api/auth/` — `AuthConfig` 加载（优先链上合约，回退环境变量，内存缓存）；桥接 `tee-chain/contracts/module/auth` 的查询/存储/配置方法 |
-| **Gateway 桥接** | `pkg/api/gateway/` — OpenAI 兼容 REST 路由注册 (`RegisterGatewayRoutes`)、`HandleRelay` 转发编排、`HandleListModels`；中间件链（Recovery / RequestID / Logger / GzipDecode / RateLimit / Cache / TokenAuth / Distribute）；Endpoint 并发限流 (`EndpointRateLimiter`)；链上合约查询桥接 + 模型缓存 |
+| **Gateway 桥接** | `pkg/services/gateway/api/` — OpenAI 兼容 REST 路由注册 (`RegisterGatewayRoutes`)、`HandleRelay` 转发编排、`HandleListModels`；中间件链（Recovery / RequestID / Logger / GzipDecode / RateLimit / Cache / TokenAuth / Distribute）；Endpoint 并发限流 (`EndpointRateLimiter`)；链上合约查询桥接 + 模型缓存 |
 
 > ✅ 测试覆盖：`middleware_test.go`（26 个）、`rate_limit_test.go`（9 个）、`auth_relay_test.go`（20 个）— Recovery/RequestID/Logger/GzipDecode/RateLimit/Cache、ProviderMetric、EndpointRateLimiter、parseProviderModel、TokenAuth/Distribute/HandleListModels/HandleRelay
 
@@ -187,7 +187,7 @@
 
 ---
 
-### 5. 外部 API 层（`graph/`）
+### 5. 外部 API 层（`pkg/api/graphql/`）
 
 | 模块 | 功能 |
 |------|------|
@@ -240,6 +240,6 @@
 | **阈值密码学** | `pkg/dkg/` + `pkg/proxy-reenc/` |
 | **智能合约（Native + WASM 双路径）** | `tee-chain/contracts/` |
 | **Web3 身份认证** | `pkg/services/auth/` + `pkg/services/wallet/` + `tee-chain/contracts/module/auth/` |
-| **AI API 网关** | `pkg/api/gateway/` + `pkg/services/gateway_relay/` + `tee-chain/contracts/module/gateway/` |
+| **AI API 网关** | `pkg/services/gateway/api/` + `pkg/services/gateway/adaptor/` + `tee-chain/contracts/module/gateway/` |
 | **主链同步（Relay）** | `pkg/chains/` + `tee-chain/relay*.go` + `tee-chain/tx_prepare.go` |
-| **外部接口** | `graph/`（GraphQL + OpenAI 兼容 REST） |
+| **外部接口** | `pkg/api/graphql/`（GraphQL + OpenAI 兼容 REST） |

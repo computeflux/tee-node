@@ -9,12 +9,12 @@ import (
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	"github.com/computeflux/tee-provider/pkg/chains"
+	teecrypto "github.com/computeflux/tee-provider/pkg/crypto"
 	"github.com/computeflux/tee-provider/pkg/dkg"
 	dkgtypes "github.com/computeflux/tee-provider/pkg/dkg/types"
 	"github.com/computeflux/tee-provider/pkg/model"
-	"github.com/computeflux/tee-provider/pkg/types"
-	dbstore "github.com/computeflux/tee-provider/pkg/types"
-	teecrypto "github.com/computeflux/tee-provider/pkg/types/crypto"
+	dbstore "github.com/computeflux/tee-provider/pkg/storage"
+	types "github.com/computeflux/tee-provider/pkg/storage"
 	"github.com/computeflux/tee-provider/pkg/util"
 )
 

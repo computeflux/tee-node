@@ -19,9 +19,9 @@ import (
 	"github.com/ethereum/go-ethereum/rpc"
 
 	"github.com/computeflux/tee-provider/pkg/chains/evm/bindings"
+	"github.com/computeflux/tee-provider/pkg/chaintypes"
+	"github.com/computeflux/tee-provider/pkg/crypto"
 	"github.com/computeflux/tee-provider/pkg/model/bls12381"
-	"github.com/computeflux/tee-provider/pkg/types/chaintypes"
-	"github.com/computeflux/tee-provider/pkg/types/crypto"
 	"github.com/computeflux/tee-provider/pkg/util"
 	contracts "github.com/computeflux/tee-provider/tee-chain/runtime"
 	"github.com/computeflux/tee-provider/tee-chain/runtime/module/batch"

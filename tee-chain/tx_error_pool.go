@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	store "github.com/computeflux/tee-provider/pkg/types"
+	store "github.com/computeflux/tee-provider/pkg/storage"
 	"github.com/computeflux/tee-provider/pkg/util"
 )
 

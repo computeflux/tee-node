@@ -73,10 +73,10 @@ func TestAuth_SetConfig_FirstCall_NoSecrets(t *testing.T) {
 
 	err := m.SetConfig(
 		"smtp.example.com", 587,
-		"user", "pass", "from@example.com", "Test", false,
-		"gid", "gsec", "http://g/cb",
-		"ghid", "ghsec", "http://gh/cb",
-		"tid", "tsec", "http://t/cb",
+		"user", "from@example.com", "Test", false,
+		"gid", "http://g/cb",
+		"ghid", "http://gh/cb",
+		"tid", "http://t/cb",
 	)
 	require.NoError(t, err)
 
@@ -124,15 +124,15 @@ func TestAuth_SetConfig_SecondCall_RequiresSystem(t *testing.T) {
 	m := AuthMutation{*auth}
 
 	// First init
-	require.NoError(t, m.SetConfig("host", 25, "u", "p", "f", "fn", false, "", "", "", "", "", "", "", "", ""))
+	require.NoError(t, m.SetConfig("host", 25, "u", "f", "fn", false, "", "", "", "", "", ""))
 
 	// Second call without system permission
-	err := m.SetConfig("host2", 26, "u2", "p2", "f2", "fn2", true, "", "", "", "", "", "", "", "", "")
+	err := m.SetConfig("host2", 26, "u2", "f2", "fn2", true, "", "", "", "", "", "")
 	assert.ErrorContains(t, err, "only system can update")
 
 	// With system permission
 	rt.System = true
-	err = m.SetConfig("host2", 26, "u2", "p2", "f2", "fn2", true, "", "", "", "", "", "", "", "", "")
+	err = m.SetConfig("host2", 26, "u2", "f2", "fn2", true, "", "", "", "", "", "")
 	require.NoError(t, err)
 
 	cfg, err := AuthSecret{*auth}.GetConfig()
@@ -140,27 +140,62 @@ func TestAuth_SetConfig_SecondCall_RequiresSystem(t *testing.T) {
 	assert.Equal(t, "host2", cfg.SMTPHost)
 }
 
-func TestAuth_GetConfig_MasksSecrets(t *testing.T) {
+func TestAuth_GetConfig_NoSecretFields(t *testing.T) {
 	auth, _ := newTestAuth()
 	m := AuthMutation{*auth}
 
 	require.NoError(t, m.SetConfig(
 		"smtp.example.com", 587,
-		"user", "password", "from@example.com", "Test", false,
-		"google-id", "google-secret", "http://g/cb",
-		"github-id", "github-secret", "http://gh/cb",
-		"twitter-id", "twitter-secret", "http://t/cb",
+		"user", "from@example.com", "Test", false,
+		"google-id", "http://g/cb",
+		"github-id", "http://gh/cb",
+		"twitter-id", "http://t/cb",
 	))
 
 	cfg, err := AuthQuery{*auth}.GetConfig()
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 
-	assert.Contains(t, cfg.SMTPPassword, "****")
-	assert.Contains(t, cfg.GoogleClientSecret, "****")
-	assert.Contains(t, cfg.GitHubClientSecret, "****")
-	assert.Contains(t, cfg.TwitterClientSecret, "****")
+	// 敏感字段已从合约结构移除：对外查询只含非敏感字段（SMTPUser 展示脱敏）。
 	assert.Equal(t, "smtp.example.com", cfg.SMTPHost)
+	assert.Contains(t, cfg.SMTPUser, "****")
+}
+
+func TestAuth_SetSecrets_SystemOnlyAndVersionBump(t *testing.T) {
+	auth, rt := newTestAuth()
+	m := AuthMutation{*auth}
+
+	// 非系统调用首次写入可以（与 SetConfig 同权限模型）
+	require.NoError(t, m.SetSecrets([]byte{0x01}, [][]byte{{0x02}}))
+
+	// 非系统二次更新被拒
+	err := m.SetSecrets([]byte{0x09}, [][]byte{{0x09}})
+	assert.ErrorContains(t, err, "only system can update")
+
+	// 系统更新：Version 自增
+	rt.System = true
+	require.NoError(t, m.SetSecrets([]byte{0x03}, [][]byte{{0x04}, {0x05}}))
+
+	sealed, err := AuthSecret{*auth}.GetSecrets()
+	require.NoError(t, err)
+	require.NotNil(t, sealed)
+	assert.Equal(t, uint32(2), sealed.Version)
+	assert.Equal(t, []byte{0x03}, sealed.EncCmt)
+	assert.Equal(t, [][]byte{{0x04}, {0x05}}, sealed.EncScrt)
+}
+
+func TestAuth_SetSecrets_EmptyRejected(t *testing.T) {
+	auth, _ := newTestAuth()
+	m := AuthMutation{*auth}
+
+	assert.Error(t, m.SetSecrets(nil, [][]byte{{0x01}}))
+	assert.Error(t, m.SetSecrets([]byte{0x01}, nil))
+}
+
+func TestAuth_GetSecrets_NonSystemDenied(t *testing.T) {
+	auth, _ := newTestAuth()
+	_, err := AuthSecret{*auth}.GetSecrets()
+	assert.ErrorContains(t, err, "only be read by system")
 }
 
 func TestAuth_RecoveryFlow(t *testing.T) {

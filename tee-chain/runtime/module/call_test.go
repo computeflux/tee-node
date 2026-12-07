@@ -44,6 +44,8 @@ func TestMutation_KnownContract_UnknownMethod(t *testing.T) {
 }
 
 func TestNativeVersion(t *testing.T) {
-	// NativeVersion 必须与当前二进制的原生版本一致（WASM 路径选择依据）
-	assert.Equal(t, uint32(37), NativeVersion)
+	// NativeVersion 必须与当前二进制的原生版本一致（WASM 路径选择依据）。
+	// ae71f01 状态前缀整合（_contract_ scope）时重置为 1：旧 V14–V36 迁移已删除，
+	// 未上线无存量数据，版本号从 1 重新计数（见 docs/encryption-implementation-plan.md）。
+	assert.Equal(t, uint32(1), NativeVersion)
 }

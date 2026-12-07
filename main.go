@@ -12,16 +12,19 @@ import (
 
 	"github.com/cometbft/cometbft/p2p"
 	"github.com/computeflux/tee-provider/config"
-	"github.com/computeflux/tee-provider/graph"
+	graph "github.com/computeflux/tee-provider/pkg/api/graphql"
 	"github.com/computeflux/tee-provider/pkg/chains"
 	chain "github.com/computeflux/tee-provider/pkg/chains"
+	"github.com/computeflux/tee-provider/pkg/crypto"
 	"github.com/computeflux/tee-provider/pkg/dkg"
 	"github.com/computeflux/tee-provider/pkg/indexer"
 	authsvc "github.com/computeflux/tee-provider/pkg/services/auth"
+	"github.com/computeflux/tee-provider/pkg/services/crypto/authseed"
+	secretsvc "github.com/computeflux/tee-provider/pkg/services/crypto/podsecret"
+	"github.com/computeflux/tee-provider/pkg/services/crypto/providerkey"
 	"github.com/computeflux/tee-provider/pkg/services/wallet"
-	store "github.com/computeflux/tee-provider/pkg/types"
-	"github.com/computeflux/tee-provider/pkg/types/crypto"
-	"github.com/computeflux/tee-provider/pkg/types/teetypes"
+	store "github.com/computeflux/tee-provider/pkg/storage"
+	"github.com/computeflux/tee-provider/pkg/teetypes"
 	"github.com/computeflux/tee-provider/pkg/util"
 	_ "github.com/computeflux/tee-provider/pkg/util/cgostubs"
 	teechain "github.com/computeflux/tee-provider/tee-chain"
@@ -94,8 +97,12 @@ func main() {
 		os.Exit(1)
 	}
 
-	// 检查代码版本
-	// TODO
+	// 启动版本门禁（docs/encryption-design.md §7 A5）：校验自身 measurement
+	// 是否在治理登记的允许列表（主链 GetCodeVersions）内；不在/无法确认 → 拒绝启动。
+	// if err := gate.EnforceStartupGate(); err != nil {
+	// 	util.LogError("StartupGate", "refusing to start:", err)
+	// 	os.Exit(1)
+	// }
 
 	chains.ConnectChain(chainEnv, nodePriv)
 
@@ -130,6 +137,25 @@ func main() {
 	// Set DKG to teeChain
 	teeChain.SetDKG(dkgIns)
 
+	// 注册 P2P "secret" 主题的处理器（分发行为不变；逻辑已迁到 pkg 层服务）：
+	// 旧版 Pod 秘密重加密 / auth seed 份额收集 / provider key 份额收集。
+	teechain.RegisterSecretBoxHandler(secretsvc.HandleSecretBox)
+	teechain.RegisterSecretBoxHandler(authseed.HandleSecretBox)
+	teechain.RegisterSecretBoxHandler(providerkey.HandleSecretBox)
+
+	// auth seed 有害态退出钩子（方案 R4）：门限重建出的 seed 与链上 seedCheck
+	// 承诺不匹配时 fail-fast 终止进程，避免节点带病运行（空/错密钥派生）。
+	authsvc.OnAuthSeedCorrupt = func(err error) {
+		util.LogError("AuthSeedCorrupt", "recovered auth seed failed seedCheck, terminating:", err)
+		log.Fatalf("auth seed corrupt (%v): seedCheck mismatch, terminating node", err)
+		os.Exit(1)
+	}
+
+	// auth seed 初始化已改为 GQL mutation initAuthSeed 手动触发（enclave 内
+	// 随机生成 + 门限密封 + 系统交易上链；合约限制只能初始化一次）。
+	// 原 AUTH_INJECTOR/AUTH_SEED_HEX 环境变量轮询注入机制已废弃。
+
+	// load chains
 	// Get code versions
 	// codeVersions, err := chains.MainChain.GetCodeVersions()
 	// if err != nil {

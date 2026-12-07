@@ -1,18 +1,23 @@
 package auth
 
 import (
+	"context"
+	"errors"
 	"sync"
 
-	proxy_reenc "github.com/computeflux/tee-provider/pkg/proxy-reenc"
-	teecrypto "github.com/computeflux/tee-provider/pkg/types/crypto"
+	contract "github.com/computeflux/tee-provider/pkg/contract"
+	"github.com/computeflux/tee-provider/pkg/services/crypto/authconfig"
+	"github.com/computeflux/tee-provider/pkg/services/crypto/authseed"
 	teechain "github.com/computeflux/tee-provider/tee-chain"
-	"go.dedis.ch/kyber/v4/share"
-	"go.dedis.ch/kyber/v4/suites"
 )
 
 // AuthConfig Web3Auth 业务配置（service 层）。
 // 与合约层 cauth.AuthConfig 同名不同物：这是给 OTP/email/oauth/JWT 等服务用的业务配置，
 // 由 LoadConfig 从链上合约读出后再转换字段得到。
+//
+// 敏感字段（SMTPPassword/*ClientSecret）在链上是门限密文 blob
+// （cauth.EncryptedAuthSecrets），本结构持有解密后的明文：随 LoadConfig 缓存，
+// 密文 Version 变更即失效重取（见 pkg/services/authconfig）。
 type AuthConfig struct {
 	SeedSecret    string
 	KeyWrapSecret string
@@ -37,6 +42,10 @@ type AuthConfig struct {
 	GitHubClientID      string
 	GitHubClientSecret  string
 	GitHubRedirectURL   string
+
+	// secretsVersion 是链上门限密文 blob 的版本号：LoadConfig 缓存命中时
+	// 对比链上 Version，变更即失效重取（docs/encryption-design.md §6）。
+	secretsVersion uint32
 }
 
 var (
@@ -52,21 +61,34 @@ var (
 // 不缓存，待就绪后重试。JWTSecret 与未接线的 JWTService 已删除（密钥职责拆分，
 // 钱包 key-wrap 用独立的 KeyWrapSecret）。
 //
-// ⚠️ 当前实现只收集了本节点一份重加密份额（ReencryptAuthSeedLocal）；门限解密还需经
-// P2P 收集其余 ≥ t-1 份（见方案 §8 与 Phase 3）。份额不足时 Recover 返回错误 → 不缓存密钥。
+// 敏感业务字段（SMTP 密码/OAuth secret）在链上是门限密文 blob：解密后明文
+// 随本配置缓存；链上密文 Version 变更时缓存失效重取（docs/encryption-design.md §6）。
+//
+// ⚠️ 门限解密经 P2P 汇聚 ≥ t 份重加密份额（ReencryptAuthSeedViaP2P，锚定创世世代
+// commits）。份额不足 / 超时 = 临时态→不缓存、下次重试；seedCheck 不匹配 = 有害态→
+// 触发 OnAuthSeedCorrupt 退出钩子（见 deriveAuthSecrets）。
 func LoadConfig(tc *teechain.TeeChain) *AuthConfig {
-	// 0. 命中缓存直接返回
+	// 0. 命中缓存：先校验链上门限密文 Version 是否变化（其它节点轮换敏感配置后
+	//    本节点缓存必须失效重取，docs/encryption-design.md §6）。查链失败（临时态：
+	//    DKG 未就绪等）不失效缓存——宁可继续用旧配置，也不让请求失败。
 	cacheMu.RLock()
 	if cachedCfg != nil {
 		cfg := cachedCfg
 		cacheMu.RUnlock()
-		return cfg
+		if secretsVersionUnchanged(tc, cfg.secretsVersion) {
+			return cfg
+		}
+		// Version 已变（或链上已清除）：失效缓存，走下方重取路径。
+		cacheMu.Lock()
+		cachedCfg = nil
+		cacheMu.Unlock()
+	} else {
+		cacheMu.RUnlock()
 	}
-	cacheMu.RUnlock()
 
-	// 1. 从链上合约读取
+	// 1. 从链上合约读取（非敏感字段）
 	if tc != nil {
-		cfg, err := teechain.AuthGetConfig(tc)
+		cfg, err := contract.AuthGetConfig(tc)
 		if err == nil && cfg != nil {
 			c := &AuthConfig{
 				OTPLength:  6,
@@ -75,25 +97,27 @@ func LoadConfig(tc *teechain.TeeChain) *AuthConfig {
 				SMTPHost:     cfg.SMTPHost,
 				SMTPPort:     int(cfg.SMTPPort),
 				SMTPUser:     cfg.SMTPUser,
-				SMTPPassword: cfg.SMTPPassword,
 				SMTPFrom:     cfg.SMTPFrom,
 				SMTPFromName: cfg.SMTPFromName,
 				MockEmail:    cfg.MockEmail,
 
-				GoogleClientID:     cfg.GoogleClientID,
-				GoogleClientSecret: cfg.GoogleClientSecret,
-				GoogleRedirectURL:  cfg.GoogleRedirectURL,
+				GoogleClientID:    cfg.GoogleClientID,
+				GoogleRedirectURL: cfg.GoogleRedirectURL,
 
-				TwitterClientID:     cfg.TwitterClientID,
-				TwitterClientSecret: cfg.TwitterClientSecret,
-				TwitterRedirectURL:  cfg.TwitterRedirectURL,
+				TwitterClientID:    cfg.TwitterClientID,
+				TwitterRedirectURL: cfg.TwitterRedirectURL,
 
-				GitHubClientID:     cfg.GitHubClientID,
-				GitHubClientSecret: cfg.GitHubClientSecret,
-				GitHubRedirectURL:  cfg.GitHubRedirectURL,
+				GitHubClientID:    cfg.GitHubClientID,
+				GitHubRedirectURL: cfg.GitHubRedirectURL,
 			}
 
-			// 2. 从密封 seed 派生密钥。DKG 未就绪 / 份额不足时不缓存密钥字段（临时态）。
+			// 2. 门限解密敏感字段密文 blob（Version 变更失效缓存）。
+			//    失败（DKG 未就绪/份额不足）= 临时态：返回非敏感字段、不缓存。
+			if err := fillSecrets(tc, c); err != nil {
+				return c
+			}
+
+			// 3. 从密封 seed 派生密钥。DKG 未就绪 / 份额不足时不缓存密钥字段（临时态）。
 			if seedSecret, keyWrap, ok := deriveAuthSecrets(tc); ok {
 				c.SeedSecret = seedSecret
 				c.KeyWrapSecret = keyWrap
@@ -112,63 +136,91 @@ func LoadConfig(tc *teechain.TeeChain) *AuthConfig {
 	return &AuthConfig{}
 }
 
-// deriveAuthSecrets 读取链上密封 seed，用门限重加密重建明文 seed，校验 seedCheck 后
-// 派生 seed/keywrap 两把密钥。成功返回 (seedSecret, keyWrapSecret, true)。
-// DKG 未就绪、链上无 seed、份额不足（Recover 失败）均返回 ok=false（临时态）。
+// secretsVersionUnchanged 校验链上门限密文 Version 是否与缓存一致。
+// 返回 true = 无需失效；false = Version 已变 / 链上已清除 / 查链失败（临时态，
+// 保守起见按「未变」处理，继续用缓存配置，避免 DKG 未就绪时请求全挂）。
+func secretsVersionUnchanged(tc *teechain.TeeChain, cachedVersion uint32) bool {
+	if tc == nil {
+		return true
+	}
+	sealed, err := contract.AuthGetSecrets(tc)
+	if err != nil {
+		return true // 临时态：查链失败不失效缓存
+	}
+	if sealed == nil {
+		return cachedVersion == 0 // 链上已清除：缓存有版本则需失效
+	}
+	return sealed.Version == cachedVersion
+}
+
+// fillSecrets 读取链上门限密文 blob 并解密，填充 c 的敏感字段与 secretsVersion。
+// 失败（临时态：DKG 未就绪/份额不足/密文损坏）返回 error，调用方不缓存。
+// 链上未设置密文（未配置敏感字段）时返回 nil 且不填充——非错误。
+func fillSecrets(tc *teechain.TeeChain, c *AuthConfig) error {
+	sealed, err := contract.AuthGetSecrets(tc)
+	if err != nil {
+		return err // 临时态
+	}
+	if sealed == nil {
+		return nil // 未配置敏感字段
+	}
+
+	// Version 未变且已填充过 → 缓存仍有效（LoadConfig 缓存命中路径不会走到这，
+	// 此处防御缓存失效后重取时 Version 未变的场景）。
+	blob, err := authconfig.OpenSecrets(context.Background(), tc)
+	if err != nil {
+		return err // 临时态
+	}
+	if blob == nil {
+		return nil
+	}
+
+	c.SMTPPassword = blob.SMTPPassword
+	c.GoogleClientSecret = blob.GoogleClientSecret
+	c.GitHubClientSecret = blob.GitHubClientSecret
+	c.TwitterClientSecret = blob.TwitterClientSecret
+	c.secretsVersion = sealed.Version
+	return nil
+}
+
+// deriveAuthSecrets 读取链上密封 seed，经 P2P 汇聚 ≥ t 份门限重加密份额重建明文 seed，
+// 校验 seedCheck 后派生 seed/keywrap 两把密钥。成功返回 (seedSecret, keyWrapSecret, true)。
 //
-// ⚠️ 目前只取本节点份额；门限解密需经 P2P 收集 ≥ t 份（方案 Phase 3）。seedCheck
-// 校验失败属于有害态，本函数按 ok=false 处理（调用方不缓存），由上层在收集齐份额后判定。
+// 失败语义（方案 D4/R4）：
+//   - 临时态（DKG 未就绪 / 链上无 seed / 超时 / 份额不足）→ ok=false，调用方不缓存、下次重试；
+//   - 有害态（重建成功但 seedCheck 不匹配）→ 调用 OnAuthSeedCorrupt 退出钩子（fail-fast）。
+//
+// ⚠️ 门限解密需经 P2P 收集 ≥ t 份（ReencryptAuthSeedViaP2P），锚定创世世代 commits。
 func deriveAuthSecrets(tc *teechain.TeeChain) (seedSecret, keyWrapSecret string, ok bool) {
-	sealed, err := teechain.AuthGetSeedForSystem(tc)
+	sealed, err := contract.AuthGetSeedForSystem(tc)
 	if err != nil || sealed == nil {
-		return "", "", false
+		return "", "", false // 临时态：DKG 未就绪 / 链上无 seed
 	}
 
-	suite := suites.MustFind("Ed25519")
-
-	rdrPriv := suite.Scalar().Pick(suite.RandomStream())
-	rdrPub, err := teecrypto.PubKeyFromPointWithSuite(suite.Point().Mul(rdrPriv, nil), teecrypto.SuiteEd25519)
+	seed, corrupt, err := authseed.ReencryptAuthSeedViaP2P(tc, sealed)
 	if err != nil {
-		return "", "", false
-	}
-
-	selfReply, err := tc.ReencryptAuthSeedLocal(rdrPub, sealed)
-	if err != nil {
-		return "", "", false
-	}
-
-	n := len(tc.GetDKG().Nodes)
-	t := n - (n-1)/3
-
-	pubShares := []*share.PubShare{{I: selfReply.Share.I, V: selfReply.Share.V}}
-	xncCmt, err := proxy_reenc.Recover(suite, pubShares, uint32(t), uint32(n))
-	if err != nil {
-		return "", "", false // 份额不足（临时态）
-	}
-
-	seedBytes, err := tc.DecryptAuthSeedWithCommit(sealed, rdrPriv, xncCmt)
-	if err != nil {
-		return "", "", false
-	}
-
-	if !bytesEqual(SeedCheck(seedBytes), sealed.SeedCheck) {
-		return "", "", false // 校验失败（有害态）：交由上层在份额齐全后判定退出
-	}
-
-	return DeriveSeedSecret(seedBytes), DeriveKeyWrapSecret(seedBytes), true
-}
-
-func bytesEqual(a, b []byte) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
+		if errors.Is(err, authseed.ErrSeedCorrupt) || corrupt {
+			// 有害态：重建出的 seed 与链上承诺不符，触发退出钩子（fail-fast）。
+			if OnAuthSeedCorrupt != nil {
+				OnAuthSeedCorrupt(err)
+			}
 		}
+		return "", "", false
 	}
-	return true
+	if corrupt {
+		if OnAuthSeedCorrupt != nil {
+			OnAuthSeedCorrupt(authseed.ErrSeedCorrupt)
+		}
+		return "", "", false
+	}
+
+	return DeriveSeedSecret(seed), DeriveKeyWrapSecret(seed), true
 }
+
+// OnAuthSeedCorrupt 是「有害态」退出钩子：门限重建出的 auth seed 与链上 seedCheck
+// 承诺不匹配时触发。默认 nil（不退出，仅记录）；main 启动时应注入 fail-fast 实现
+// （记录致命日志并终止进程），避免节点带病运行（方案 R4）。
+var OnAuthSeedCorrupt func(err error)
 
 // ResetConfigCache 清除配置缓存，仅用于测试。
 func ResetConfigCache() {

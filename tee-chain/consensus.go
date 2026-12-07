@@ -16,12 +16,12 @@ import (
 	abci "github.com/cometbft/cometbft/abci/types"
 	"github.com/cometbft/cometbft/crypto"
 	"github.com/cometbft/cometbft/version"
+	teecrypto "github.com/computeflux/tee-provider/pkg/crypto"
 	"github.com/computeflux/tee-provider/pkg/model"
 	"github.com/computeflux/tee-provider/pkg/model/protoio"
 	"github.com/computeflux/tee-provider/pkg/statetrie"
-	"github.com/computeflux/tee-provider/pkg/types"
-	teecrypto "github.com/computeflux/tee-provider/pkg/types/crypto"
-	"github.com/computeflux/tee-provider/pkg/types/teetypes"
+	types "github.com/computeflux/tee-provider/pkg/storage"
+	"github.com/computeflux/tee-provider/pkg/teetypes"
 	cstore "github.com/computeflux/tee-provider/tee-chain/runtime/store"
 	"github.com/computeflux/tee-provider/tee-chain/runtime/wasm"
 	"github.com/pkg/errors"
@@ -29,7 +29,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/computeflux/tee-provider/pkg/dkg"
-	bftbrigde "github.com/computeflux/tee-provider/pkg/network/bft-brigde"
+	bftbridge "github.com/computeflux/tee-provider/pkg/network/bft-bridge"
 	"github.com/computeflux/tee-provider/pkg/util"
 	"github.com/computeflux/tee-provider/tee-chain/relay"
 )
@@ -41,7 +41,7 @@ type TeeChain struct {
 	state AppState
 
 	dkg      *dkg.DKG
-	p2p      *bftbrigde.BTFReactor
+	p2p      *bftbridge.BTFReactor
 	NodePriv *teecrypto.PrivKey
 
 	txCh      *types.PersistChan[*model.BlockPartialSign]

@@ -1,8 +1,8 @@
 package config
 
 import (
-	"github.com/computeflux/tee-provider/pkg/types/chaintypes"
-	"github.com/computeflux/tee-provider/pkg/types/crypto"
+	"github.com/computeflux/tee-provider/pkg/chaintypes"
+	"github.com/computeflux/tee-provider/pkg/crypto"
 )
 
 // Base 主网（8453）。⚠️ 合约尚未部署：Token/BLS 地址为空则不启用（见 GetChainConfigs）；

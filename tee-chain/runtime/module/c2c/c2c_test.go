@@ -84,12 +84,14 @@ func seedProviderCredits(t *testing.T, rt *testutil.MockRuntime, gw *gateway.Gat
 	t.Helper()
 	gm := gateway.GatewayMutation{Gateway: *gw}
 	rt.Caller = merchant
+
 	// 注册 provider 需真实质押：先充值质押金
 	rt.System = true
 	require.NoError(t, gm.Recharge(merchant, 200_000_000, testChainID, 1))
 	rt.System = false
 	require.NoError(t, gm.CreateProvider(fmt.Sprintf("shop-%02x", merchant.V[0]), "", "", gateway.RegionAsiaEast, 200_000_000))
-	require.NoError(t, gm.RegisterModel("m", gateway.ModalityText, 128000, 1_000_000, 0, 0, gateway.OpenAI, "", nil, 0, 0, false, ""))
+	require.NoError(t, gm.RegisterModel("m", gateway.ModalityText, 128000, 1_000_000, 0, 0, gateway.OpenAI, "", 0, 0, false, ""))
+
 	// 结算必须节点（T == 0）发起。
 	rt.Caller = store.UniAddr{T: 0}
 	require.NoError(t, gm.SettleUsageWithRoute([]gateway.SettlementWithRoute{{
@@ -343,10 +345,11 @@ func TestRelease_FullCycle(t *testing.T) {
 	escrow, _ := C2CQuery{*c}.GetMerchantEscrow(merchant)
 	assert.Equal(t, 0, cmpInt(escrow, 600))
 	// 放款直接进 gateway credits（c2c 合约不再维护 buyerBalance）。
+	// AddCredit 发币按 0.01 计（amount × 10000，见 gateway/c2c.go），400 积分 → 4_000_000 credits。
 	gw := gateway.NewGateway(rt)
 	cred, err := gateway.GatewayQuery{Gateway: *gw}.GetCredit(buyer)
 	require.NoError(t, err)
-	assert.Equal(t, int64(400), cred)
+	assert.Equal(t, int64(4_000_000), cred)
 }
 
 func TestRelease_NotNode(t *testing.T) {
@@ -426,7 +429,8 @@ func TestRelease_DuplicateOrder(t *testing.T) {
 	rt.Caller = addr(0x10)
 	r := Release{Merchant: merchant, Buyer: addr(0x40), Amount: amt(100), OrderNo: []byte("dup"), FiatCents: 10000, Currency: "USD"}
 	require.NoError(t, C2CMutation{*c}.Release(releaseWithSig(t, rt, priv, r)))
-	assert.ErrorIs(t, C2CMutation{*c}.Release(releaseWithSig(t, rt, priv, r)), ErrDuplicateRelease)
+	// 重复订单幂等：已放款的订单再次 Release 返回 nil（不重复扣款，见 c2c.go ⑥）。
+	assert.NoError(t, C2CMutation{*c}.Release(releaseWithSig(t, rt, priv, r)))
 }
 
 // ── ④.5 折算校验（按下单锁定汇率 LockedRate）──────────────────
@@ -622,5 +626,6 @@ func TestRelease_Commission(t *testing.T) {
 	gw := gateway.NewGateway(rt)
 	cred, err := gateway.GatewayQuery{Gateway: *gw}.GetCredit(buyer)
 	require.NoError(t, err)
-	assert.Equal(t, int64(950), cred) // 买家得 950（放款直接进 gateway credits）
+	// AddCredit 发币按 0.01 计（×10000）：950 积分 → 9_500_000 credits。
+	assert.Equal(t, int64(9_500_000), cred) // 买家得 9_500_000 credits（放款直接进 gateway credits）
 }

@@ -4,14 +4,14 @@ import (
 	"bytes"
 	"errors"
 	"slices"
-	"strings"
 
 	"github.com/computeflux/tee-provider/tee-chain/runtime/store"
 )
 
 // ── Model ────────────────────────────────────────────────
 
-// RegisterModel 注册模型
+// RegisterModel 注册模型。API Key 不随模型注册上链：明文 key 必须先经链下门限
+// 加密（见 pkg/services/providerkey），再由 PutProviderKey 以密文形式写入独立 store。
 func (g GatewayMutation) RegisterModel(
 	name string,
 	inputModalities uint8,
@@ -19,7 +19,6 @@ func (g GatewayMutation) RegisterModel(
 	inPrice, cachedPrice, outPrice uint64,
 	providerType uint16,
 	uri string,
-	apiKeys []string,
 	maxConcurrency uint32,
 	balance uint64,
 	thinking bool,
@@ -47,14 +46,6 @@ func (g GatewayMutation) RegisterModel(
 		return errors.New("model name already exists for this provider")
 	}
 
-	// 过滤空 key
-	keys := make([]string, 0, len(apiKeys))
-	for _, k := range apiKeys {
-		if k != "" {
-			keys = append(keys, k)
-		}
-	}
-
 	id, err := g.modelsV2.Insert(txn, ModelInfoV2{
 		Name:            name,
 		Owner:           owner,
@@ -70,7 +61,6 @@ func (g GatewayMutation) RegisterModel(
 		URIS:            uri,
 		Thinking:        thinking,
 		Meta:            meta,
-		APIKeys:         keys,
 		MaxConcurrency:  maxConcurrency,
 		Balance:         balance,
 	})
@@ -119,49 +109,61 @@ func (g GatewayMutation) UpdateModel(
 	return nil
 }
 
-func (g GatewayMutation) AddModelAPIKeyRef(modelID uint64, apiKey string) error {
-	cur, err := g.modelsV2.Get(g.api.GetTxn(), modelID)
-	if err != nil || cur == nil {
-		return err
+// PutProviderKey 写入一条门限加密的 provider key（密文）。key 本体已由链下用
+// DKG 群公钥 EncryptSecret 加密，合约只搬运确定性字节（共识路径不产生随机）。
+// 仅模型 Owner 或系统账户可写；keyID 已存在则覆盖（轮换）。
+func (g GatewayMutation) PutProviderKey(key EncryptedProviderKey) error {
+	txn := g.api.GetTxn()
+	caller := g.api.GetCaller()
+
+	model, err := g.modelsV2.Get(txn, key.ModelID)
+	if err != nil || model == nil {
+		return ErrModelNotFound
 	}
-	if apiKey == "" {
-		return errors.New("api key cannot be empty")
+	if caller.T != 0 && !bytes.Equal(model.Owner.V, caller.V) {
+		return ErrNotOwner
+	}
+	if len(key.EncCmt) == 0 || len(key.EncScrt) == 0 {
+		return errors.New("provider key ciphertext cannot be empty")
 	}
 
-	return g.modelsV2.UpdateFn(g.api.GetTxn(), modelID, func(m *ModelInfoV2) {
-		m.APIKeys = append(m.APIKeys, apiKey)
-	})
+	return g.providerKeys.Set(txn, key.KeyID, key)
 }
 
-func (g GatewayMutation) DeleteModelAPIKeyRef(modelID uint64, index int) error {
-	cur, err := g.modelsV2.Get(g.api.GetTxn(), modelID)
-	if err != nil || cur == nil {
-		return err
+// DeleteProviderKey 删除一条门限加密的 provider key（仅模型 Owner 或系统账户）。
+func (g GatewayMutation) DeleteProviderKey(keyID uint64) error {
+	txn := g.api.GetTxn()
+	caller := g.api.GetCaller()
+
+	key, err := g.providerKeys.Get(txn, keyID)
+	if err != nil || key == nil {
+		return ErrProviderKeyNotFound
 	}
-	if index < 0 || index >= len(cur.APIKeys) {
-		return errors.New("index out of range")
+	model, err := g.modelsV2.Get(txn, key.ModelID)
+	if err != nil || model == nil {
+		return ErrModelNotFound
+	}
+	if caller.T != 0 && !bytes.Equal(model.Owner.V, caller.V) {
+		return ErrNotOwner
 	}
 
-	return g.modelsV2.UpdateFn(g.api.GetTxn(), modelID, func(m *ModelInfoV2) {
-		m.APIKeys = append(m.APIKeys[:index], m.APIKeys[index+1:]...)
-	})
+	return g.providerKeys.Delete(txn, keyID)
 }
 
-func (g GatewayMutation) UpdateModelAPIKeyRef(modelID uint64, index int, newApiKey string) error {
-	cur, err := g.modelsV2.Get(g.api.GetTxn(), modelID)
-	if err != nil || cur == nil {
+// DeleteProviderKeysOfModel 删除某模型的全部加密 provider key（DeleteModel 内部调用，
+// 与模型删除同事务，防止密文残留）。
+func (g GatewayMutation) DeleteProviderKeysOfModel(modelID uint64) error {
+	txn := g.api.GetTxn()
+	keys, _, err := g.providerKeys.List(txn)
+	if err != nil {
 		return err
 	}
-	if index < 0 || index >= len(cur.APIKeys) {
-		return errors.New("index out of range")
+	for _, id := range keys {
+		if key, err := g.providerKeys.Get(txn, id); err == nil && key != nil && key.ModelID == modelID {
+			_ = g.providerKeys.Delete(txn, id)
+		}
 	}
-	if newApiKey == "" {
-		return errors.New("api key cannot be empty")
-	}
-
-	return g.modelsV2.UpdateFn(g.api.GetTxn(), modelID, func(m *ModelInfoV2) {
-		m.APIKeys[index] = newApiKey
-	})
+	return nil
 }
 
 func (g GatewayMutation) DeactivateModel(modelID uint64) error {
@@ -176,6 +178,7 @@ func (g GatewayMutation) DeactivateModel(modelID uint64) error {
 //   - 从所有包含该模型的路由 ModelIds 中移除
 //   - 删除连续失败计数 modelFailPeriods
 //   - 删除该模型的举报(modelReports)与审计(modelAudits)记录
+//   - 删除该模型的加密 provider key（providerKeys，防密文残留）
 //   - 删除模型本体(modelsV2)
 //
 // 注意：历史结算记录(settlementHistory/userSettlementHistory)与已使用 Nonce 保留，
@@ -227,7 +230,12 @@ func (g GatewayMutation) DeleteModel(modelID uint64) error {
 		}
 	}
 
-	// 5. 删除模型本体(同时清理其索引)
+	// 5. 删除该模型的加密 provider key（防密文残留）
+	if err := g.DeleteProviderKeysOfModel(modelID); err != nil {
+		return err
+	}
+
+	// 6. 删除模型本体(同时清理其索引)
 	return g.modelsV2.Delete(txn, modelID)
 }
 
@@ -315,7 +323,6 @@ func (g GatewayQuery) GetModel(modelID uint64) (*ModelInfoV2, error) {
 	if err != nil || m == nil {
 		return nil, err
 	}
-	m.APIKeys = maskAPIKeys(m.APIKeys)
 	return m, nil
 }
 
@@ -326,7 +333,6 @@ func (g GatewayQuery) GetModels(IDs []uint64) ([]ModelInfoWithProvider, error) {
 		if err != nil || m == nil {
 			continue
 		}
-		m.APIKeys = maskAPIKeys(m.APIKeys)
 		models = append(models, *m)
 	}
 
@@ -349,9 +355,6 @@ func (g GatewayQuery) ListModels(offset uint64, limit uint32) ([]ModelInfoV2, er
 	_, vals, err := g.modelsV2.List(g.api.GetTxn(), offset, limit)
 	if err != nil {
 		return nil, err
-	}
-	for i := range vals {
-		vals[i].APIKeys = maskAPIKeys(vals[i].APIKeys)
 	}
 	return vals, nil
 }
@@ -388,9 +391,6 @@ func (g GatewayQuery) ListActiveModels(offset uint64, limit uint32) ([]ModelInfo
 	if err != nil {
 		return nil, err
 	}
-	for i := range models {
-		models[i].Data.APIKeys = maskAPIKeys(models[i].Data.APIKeys)
-	}
 	return models, nil
 }
 
@@ -402,9 +402,6 @@ func (g GatewayQuery) ListProviderModels(providerID uint64) ([]ModelInfoWithID, 
 	models, err := g.listModelsByIDs(ids, 0, 10000)
 	if err != nil {
 		return nil, err
-	}
-	for i := range models {
-		models[i].Data.APIKeys = maskAPIKeys(models[i].Data.APIKeys)
 	}
 	return models, nil
 }
@@ -495,9 +492,6 @@ func (g GatewayQuery) QueryModels(
 		end = uint64(len(models))
 	}
 	models = models[offset:end]
-	for i := range models {
-		models[i].Data.APIKeys = maskAPIKeys(models[i].Data.APIKeys)
-	}
 	return models, nil
 }
 
@@ -512,7 +506,6 @@ func (g GatewayQuery) GetModelsByProvider(providerID uint64) ([]ModelInfoV2, err
 		if err != nil || m == nil {
 			continue
 		}
-		m.APIKeys = maskAPIKeys(m.APIKeys)
 		out = append(out, *m)
 	}
 	return out, nil
@@ -536,7 +529,6 @@ func (g GatewayQuery) GetModelByName(pid uint64, name string) (*ModelInfoWithID,
 		return nil, errors.New("model not found")
 	}
 
-	m.APIKeys = maskAPIKeys(m.APIKeys)
 	return &ModelInfoWithID{
 		ID:   keys[0],
 		Data: *m,
@@ -610,58 +602,39 @@ func (g GatewaySecret) ListActiveModels(offset uint64, limit uint32) ([]ModelInf
 	return out, nil
 }
 
-// maskAPIKey 对 API Key 脱敏：
-//   - 三段及以上（如 sk-cp-xxx...）：保留前两段及第三段前少量字符（不超过总长 1/8，且最多 4 个）。
-//   - 两段（如 sk-xxx）：保留第一段及第二段前 3 个字符。
-//   - 无 '-'：保留前 min(3, n/8 向上至少 1) 个字符。
-func maskAPIKey(key string) string {
-	n := len(key)
-	if n <= 3 {
-		return strings.Repeat("*", n)
-	}
-
-	parts := strings.Split(key, "-")
-
-	// 三段及以上：暴露前缀 sk-cp- 及后续少量字符
-	if len(parts) >= 3 {
-		visibleSecret := n / 8
-		if visibleSecret > 4 {
-			visibleSecret = 4
-		}
-		if visibleSecret < 1 {
-			visibleSecret = 1
-		}
-		prefix := parts[0] + "-" + parts[1] + "-"
-		secret := parts[2]
-		if visibleSecret > len(secret) {
-			visibleSecret = len(secret)
-		}
-		visibleLen := len(prefix) + visibleSecret
-		return key[:visibleLen] + strings.Repeat("*", n-visibleLen)
-	}
-
-	// 两段：保持原有行为，暴露 '-' 后 3 个字符
-	if len(parts) == 2 {
-		visibleEnd := len(parts[0]) + 1 + 3
-		if visibleEnd > n {
-			visibleEnd = n
-		}
-		return key[:visibleEnd] + strings.Repeat("*", n-visibleEnd)
-	}
-
-	// 无 '-'
-	visible := 3
-	if visible > n {
-		visible = n
-	}
-	return key[:visible] + strings.Repeat("*", n-visible)
+// GetProviderKey 读取一条门限加密的 provider key 密文（GatewaySecret，节点内部）。
+// 返回密文字节，明文还原见 tee-chain/provider_key.go（经 DKG 门限重加密）。
+func (g GatewaySecret) GetProviderKey(keyID uint64) (*EncryptedProviderKey, error) {
+	return g.providerKeys.Get(g.api.GetTxn(), keyID)
 }
 
-// maskAPIKeys 对所有 API Key 做脱敏处理
-func maskAPIKeys(keys []string) []string {
-	masked := make([]string, len(keys))
-	for i, k := range keys {
-		masked[i] = maskAPIKey(k)
+// GetProviderKeysOfModel 读取某模型的全部加密 provider key 密文（GatewaySecret）。
+func (g GatewaySecret) GetProviderKeysOfModel(modelID uint64) ([]EncryptedProviderKey, error) {
+	txn := g.api.GetTxn()
+	_, vals, err := g.providerKeys.List(txn)
+	if err != nil {
+		return nil, err
 	}
-	return masked
+	out := make([]EncryptedProviderKey, 0, len(vals))
+	for _, v := range vals {
+		if v.ModelID == modelID {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+// ListProviderKeyIDs 返回链上全部门限加密 provider key 的 modelID → keyID 列表
+// （GatewaySecret，节点内部；端点索引只携带 keyID，明文按需解密）。
+func (g GatewaySecret) ListProviderKeyIDs() (map[uint64][]uint64, error) {
+	txn := g.api.GetTxn()
+	_, vals, err := g.providerKeys.List(txn)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uint64][]uint64, len(vals))
+	for _, v := range vals {
+		out[v.ModelID] = append(out[v.ModelID], v.KeyID)
+	}
+	return out, nil
 }

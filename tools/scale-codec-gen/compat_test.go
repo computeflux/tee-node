@@ -99,24 +99,20 @@ func TestAuthConfig(t *testing.T) {
 
 	for i := 0; i < 200; i++ {
 		cfg := auth.AuthConfig{
-			SMTPHost:            randStr(rng, 0, 128),
-			SMTPPort:            rng.Uint32(),
-			SMTPUser:            randStr(rng, 0, 64),
-			SMTPPassword:        randStr(rng, 0, 128),
-			SMTPFrom:            randStr(rng, 0, 128),
-			SMTPFromName:        randStr(rng, 0, 64),
-			MockEmail:           rng.Intn(2) == 1,
-			OTPLength:           rng.Uint32(),
-			OTPTTLMins:          rng.Uint32(),
-			GoogleClientID:      randStr(rng, 0, 128),
-			GoogleClientSecret:  randStr(rng, 0, 128),
-			GoogleRedirectURL:   randStr(rng, 0, 256),
-			GitHubClientID:      randStr(rng, 0, 128),
-			GitHubClientSecret:  randStr(rng, 0, 128),
-			GitHubRedirectURL:   randStr(rng, 0, 256),
-			TwitterClientID:     randStr(rng, 0, 128),
-			TwitterClientSecret: randStr(rng, 0, 128),
-			TwitterRedirectURL:  randStr(rng, 0, 256),
+			SMTPHost:           randStr(rng, 0, 128),
+			SMTPPort:           rng.Uint32(),
+			SMTPUser:           randStr(rng, 0, 64),
+			SMTPFrom:           randStr(rng, 0, 128),
+			SMTPFromName:       randStr(rng, 0, 64),
+			MockEmail:          rng.Intn(2) == 1,
+			OTPLength:          rng.Uint32(),
+			OTPTTLMins:         rng.Uint32(),
+			GoogleClientID:     randStr(rng, 0, 128),
+			GoogleRedirectURL:  randStr(rng, 0, 256),
+			GitHubClientID:     randStr(rng, 0, 128),
+			GitHubRedirectURL:  randStr(rng, 0, 256),
+			TwitterClientID:    randStr(rng, 0, 128),
+			TwitterRedirectURL: randStr(rng, 0, 256),
 		}
 		testRoundtrip(t, "AuthConfig", cfg)
 	}
@@ -313,24 +309,20 @@ func TestStress_ManyFields(t *testing.T) {
 	// AuthConfig 字段全部随机
 	for i := 0; i < 500; i++ {
 		cfg := auth.AuthConfig{
-			SMTPHost:            randStr(rng, 0, 256),
-			SMTPPort:            rng.Uint32(),
-			SMTPUser:            randStr(rng, 0, 128),
-			SMTPPassword:        randStr(rng, 0, 256),
-			SMTPFrom:            randStr(rng, 0, 256),
-			SMTPFromName:        randStr(rng, 0, 128),
-			MockEmail:           rng.Intn(2) == 1,
-			OTPLength:           rng.Uint32(),
-			OTPTTLMins:          rng.Uint32(),
-			GoogleClientID:      randStr(rng, 0, 256),
-			GoogleClientSecret:  randStr(rng, 0, 256),
-			GoogleRedirectURL:   randStr(rng, 0, 512),
-			GitHubClientID:      randStr(rng, 0, 256),
-			GitHubClientSecret:  randStr(rng, 0, 256),
-			GitHubRedirectURL:   randStr(rng, 0, 512),
-			TwitterClientID:     randStr(rng, 0, 256),
-			TwitterClientSecret: randStr(rng, 0, 256),
-			TwitterRedirectURL:  randStr(rng, 0, 512),
+			SMTPHost:           randStr(rng, 0, 256),
+			SMTPPort:           rng.Uint32(),
+			SMTPUser:           randStr(rng, 0, 128),
+			SMTPFrom:           randStr(rng, 0, 256),
+			SMTPFromName:       randStr(rng, 0, 128),
+			MockEmail:          rng.Intn(2) == 1,
+			OTPLength:          rng.Uint32(),
+			OTPTTLMins:         rng.Uint32(),
+			GoogleClientID:     randStr(rng, 0, 256),
+			GoogleRedirectURL:  randStr(rng, 0, 512),
+			GitHubClientID:     randStr(rng, 0, 256),
+			GitHubRedirectURL:  randStr(rng, 0, 512),
+			TwitterClientID:    randStr(rng, 0, 256),
+			TwitterRedirectURL: randStr(rng, 0, 512),
 		}
 		testRoundtrip(t, "Stress_AuthConfig", cfg)
 	}
@@ -376,7 +368,7 @@ func TestStress_EdgeCases(t *testing.T) {
 	}{
 		{"all_empty", auth.AuthConfig{}},
 		{"max_u32", auth.AuthConfig{SMTPPort: 0xFFFFFFFF, OTPLength: 0xFFFFFFFF, OTPTTLMins: 0xFFFFFFFF}},
-		{"mixed_empty_strings", auth.AuthConfig{SMTPHost: "y", SMTPPassword: ""}},
+		{"mixed_empty_strings", auth.AuthConfig{SMTPHost: "y", SMTPUser: ""}},
 		{"unicode", auth.AuthConfig{SMTPFromName: "测试用户"}},
 		{"long_single_field", auth.AuthConfig{GoogleRedirectURL: randStr(rng, 2048, 2048)}},
 	}
@@ -555,5 +547,3 @@ func encodeCompact(buf []byte, v uint64) []byte {
 		return buf
 	}
 }
-
-

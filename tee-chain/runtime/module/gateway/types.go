@@ -86,8 +86,7 @@ type ModelInfoV2 struct {
 	RouteID uint64 `json:"routeId" idx:"exact"`
 
 	// 供应商配置
-	URIS    string   `json:"uri,omitempty"`     // 自定义端点，为空则用供应商官方地址
-	APIKeys []string `json:"apiKeys,omitempty"` // API Key 列表
+	URIS string `json:"uri,omitempty"` // 自定义端点，为空则用供应商官方地址
 
 	// 流控
 	MaxConcurrency uint32 `json:"maxConcurrency"` // 最大并发数，0=不限制
@@ -156,6 +155,24 @@ type ProviderInfo struct {
 	// ── 状态 ──
 	IsActive  bool   `json:"isActive" idx:"exact"`
 	CreatedAt uint64 `json:"createdAt"`
+}
+
+// ── Provider Key（门限加密）──────────────────────────────
+
+// EncryptedProviderKey 门限加密的模型上游 API Key。
+//
+// 链上只存这一份密文：key 本体用 DKG 群公钥 EncryptSecret 门限加密（DKG 公钥
+// 跨 epoch 恒定，验证者集合固定）。绝不存明文、不存 DEK 等额外字段（链上数据
+// 最小化）。解密在验证节点 enclave 内：经 DKG 门限重加密（P2P 汇聚 ≥ t 份份额）
+// 批量还原明文密钥，放入 DEK LRU 缓存，后续请求直接命中。
+// 设计见 docs/encryption-design.md §5。
+// scale-codec-gen:generate
+type EncryptedProviderKey struct {
+	ModelID    uint64   `json:"modelId" idx:"exact"` // 所属模型
+	ProviderID uint64   `json:"providerId" idx:"exact"`
+	KeyID      uint64   `json:"keyId" idx:"exact"` // 全局唯一 key 序号（DEK LRU 的键）
+	EncCmt     []byte   `json:"encCmt"`            // EncryptSecret 的 Schnorr 承诺 (rG)
+	EncScrt    [][]byte `json:"encScrt"`           // EncryptSecret 的加密密钥切片 (rsG + K)
 }
 
 // ── API Key ──────────────────────────────────────────────

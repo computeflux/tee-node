@@ -1,0 +1,38 @@
+# proxy-server 配置示例 — 复制到 /etc/nodeproxy/server.yaml 后按实际修改
+# 启动：proxy-server -config /etc/nodeproxy/server.yaml
+
+listen: ":443"                    # 公网业务口（L4 盲 TCP 管道，不终结 TLS）
+tunnel_listen: ":7000"            # agent 隧道口（mTLS，仅允许 agent 证书接入）
+public_addr: "api.example.com:443" # 公开入口地址（写入元数据帧 dst；DNS A 记录应指向本机）
+
+geoip:
+  mode: geoip2                    # geoip2 = GeoLite2（生产，已拍板）；cidr = CN CIDR 列表（开发/测试兜底）
+  db: /etc/nodeproxy/GeoLite2-Country.mmdb
+  # cidr_list: /etc/nodeproxy/cn.cidrs   # mode=cidr 时使用
+  cn_region: cn
+  default_region: other           # 外国 + 未知 IP 落此地域
+
+policy:
+  fallback: cross                 # 地域内无健康节点：cross=跨地域兜底（可用性优先）/ reject=拒绝连接
+  affinity_ttl: 0                 # 预留（MVP 未实现，>0 会启动报错）
+
+limits:
+  max_conns_per_ip: 64            # per-IP 并发连接上限
+  new_conns_per_ip_per_sec: 10    # per-IP 新建连接速率上限
+  max_conns_total: 10000          # 全局并发上限
+  idle_timeout: 10m               # 双向都无字节多久收割（需覆盖 SSE/WS 长连接的静默期）
+
+nodes:                            # 权威映射：agent 证书 CN 必须等于 id，地域以此为准（不信任 agent 自报）
+  - { id: node-cn-01, region: cn }
+  - { id: node-us-01, region: other }
+
+tls:                              # 内部 CA 由 deploy/ca-init.sh 生成
+  ca:   /etc/nodeproxy/ca.pem
+  cert: /etc/nodeproxy/server.pem
+  key:  /etc/nodeproxy/server.key
+
+timeouts:
+  register_timeout: 10s           # agent 注册 + TLS 握手超时
+  heartbeat_timeout: 45s          # 心跳过期阈值（超过则节点不可选）
+  stream_dial_timeout: 5s         # OpenStream 超时
+  watchdog_interval: 10s          # 死 session 清理周期

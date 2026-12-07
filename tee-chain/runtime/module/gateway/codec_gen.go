@@ -159,6 +159,68 @@ func (v *APIKeyInfoV2) Decode(data []byte) (int, error) {
 	return off, nil
 }
 
+// Encode SCALE 编码 EncryptedProviderKey。
+func (v *EncryptedProviderKey) Encode() ([]byte, error) {
+	var buf []byte
+	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.ModelID))
+	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.ProviderID))
+	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.KeyID))
+	buf = store.EncodeCompact(buf, uint64(len(v.EncCmt)))
+	buf = append(buf, v.EncCmt...)
+	buf = store.EncodeCompact(buf, uint64(len(v.EncScrt)))
+	for _, item := range v.EncScrt {
+		buf = store.EncodeCompact(buf, uint64(len(item)))
+		buf = append(buf, item...)
+	}
+	return buf, nil
+}
+
+// Decode SCALE 解码 EncryptedProviderKey。
+func (v *EncryptedProviderKey) Decode(data []byte) (int, error) {
+	off := 0
+	if off+8 > len(data) {
+		return 0, fmt.Errorf("EOF reading ModelID")
+	}
+	v.ModelID = binary.LittleEndian.Uint64(data[off:])
+	off += 8
+	if off+8 > len(data) {
+		return 0, fmt.Errorf("EOF reading ProviderID")
+	}
+	v.ProviderID = binary.LittleEndian.Uint64(data[off:])
+	off += 8
+	if off+8 > len(data) {
+		return 0, fmt.Errorf("EOF reading KeyID")
+	}
+	v.KeyID = binary.LittleEndian.Uint64(data[off:])
+	off += 8
+	{
+		n, sz := store.DecodeCompact(data[off:])
+		off += sz
+		if off+int(n) > len(data) {
+			return 0, fmt.Errorf("EOF reading EncCmt")
+		}
+		v.EncCmt = make([]byte, n)
+		copy(v.EncCmt, data[off:off+int(n)])
+		off += int(n)
+	}
+	{
+		n, sz := store.DecodeCompact(data[off:])
+		off += sz
+		v.EncScrt = make([][]byte, n)
+		for i := uint64(0); i < n; i++ {
+			ln, lsz := store.DecodeCompact(data[off:])
+			off += lsz
+			if off+int(ln) > len(data) {
+				return 0, fmt.Errorf("EOF reading EncScrt[%d]", i)
+			}
+			v.EncScrt[i] = make([]byte, ln)
+			copy(v.EncScrt[i], data[off:off+int(ln)])
+			off += int(ln)
+		}
+	}
+	return off, nil
+}
+
 // Encode SCALE 编码 ModelAudit。
 func (v *ModelAudit) Encode() ([]byte, error) {
 	var buf []byte
@@ -235,11 +297,6 @@ func (v *ModelInfoV2) Encode() ([]byte, error) {
 	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.RouteID))
 	buf = store.EncodeCompact(buf, uint64(len(v.URIS)))
 	buf = append(buf, v.URIS...)
-	buf = store.EncodeCompact(buf, uint64(len(v.APIKeys)))
-	for i := range v.APIKeys {
-		buf = store.EncodeCompact(buf, uint64(len(v.APIKeys[i])))
-		buf = append(buf, v.APIKeys[i]...)
-	}
 	buf = binary.LittleEndian.AppendUint32(buf, uint32(v.MaxConcurrency))
 	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.Balance))
 	buf = binary.LittleEndian.AppendUint32(buf, uint32(v.ReputationScore))
@@ -343,22 +400,6 @@ func (v *ModelInfoV2) Decode(data []byte) (int, error) {
 		}
 		v.URIS = string(data[off : off+int(n)])
 		off += int(n)
-	}
-	{
-		n, sz := store.DecodeCompact(data[off:])
-		off += sz
-		v.APIKeys = make([]string, n)
-		for i := uint64(0); i < n; i++ {
-			{
-				n, sz := store.DecodeCompact(data[off:])
-				off += sz
-				if off+int(n) > len(data) {
-					return 0, fmt.Errorf("EOF reading ")
-				}
-				v.APIKeys[i] = string(data[off : off+int(n)])
-				off += int(n)
-			}
-		}
 	}
 	if off+4 > len(data) {
 		return 0, fmt.Errorf("EOF reading MaxConcurrency")

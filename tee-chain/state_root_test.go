@@ -3,7 +3,7 @@ package teechain
 import (
 	"testing"
 
-	dbstore "github.com/computeflux/tee-provider/pkg/types"
+	dbstore "github.com/computeflux/tee-provider/pkg/storage"
 	"github.com/stretchr/testify/require"
 )
 

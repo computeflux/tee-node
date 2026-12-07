@@ -9,21 +9,25 @@ import (
 
 	"github.com/blevesearch/bleve/v2"
 
-	"github.com/computeflux/tee-provider/pkg/contractquery"
-	"github.com/computeflux/tee-provider/pkg/services/scheduler"
+	contract "github.com/computeflux/tee-provider/pkg/contract"
+	"github.com/computeflux/tee-provider/pkg/services/gateway/scheduler"
 	teechain "github.com/computeflux/tee-provider/tee-chain"
 	cgateway "github.com/computeflux/tee-provider/tee-chain/runtime/module/gateway"
 )
 
 const GatewayEndpointIndexName = "gateway_endpoints"
 
-// GatewayEndpointIndex 缓存 scheduler 可用的全部端点（API Key 未脱敏）。
+// GatewayEndpointIndex 缓存 scheduler 可用的全部端点（端点只携带加密 keyID，
+// 不含任何明文 key；明文由 providerkey.Resolver 按需解密）。
 // 支持按 route 名或 provider/model 名查询；不支持裸模型名。
 type GatewayEndpointIndex struct {
 	mu sync.RWMutex
 
 	byProviderModel map[string]*scheduler.ModelRoute // provider/name
 	byRoute         map[string]*scheduler.ModelRoute // Edge/name 等
+
+	// keyedModels 记录配置了加密 provider key 的模型集合（ListModels 过滤用）。
+	keyedModels map[uint64]bool
 }
 
 // NewGatewayEndpointIndex 创建 scheduler 端点索引。
@@ -37,36 +41,49 @@ func (g *GatewayEndpointIndex) Name() string { return GatewayEndpointIndexName }
 // Bleve 返回 nil；端点索引使用内存 map，不依赖 Bleve。
 func (g *GatewayEndpointIndex) Bleve() bleve.Index { return nil }
 
-// Refresh 从链上拉取未脱敏模型与路由，重建端点缓存。
+// Refresh 从链上拉取活跃模型、各模型的门限加密 provider key 与路由，重建端点缓存。
+// 端点只携带密文 keyID（明文由 providerkey.Resolver 按需解密），不含任何明文 key。
 func (g *GatewayEndpointIndex) Refresh(ctx context.Context, chain *teechain.TeeChain) error {
-	models, err := contractquery.GatewaySecretListActiveModelsWithinProvider(chain)
+	models, err := contract.GatewaySecretListActiveModelsWithinProvider(chain)
 	if err != nil {
 		return fmt.Errorf("list secret active models: %w", err)
 	}
 
-	routes, err := contractquery.GatewayListAllRoutes(chain, 0, 100000)
+	routes, err := contract.GatewayListAllRoutes(chain, 0, 100000)
 	if err != nil {
 		return fmt.Errorf("list routes: %w", err)
 	}
 
-	return g.BuildFromData(models, routes)
+	keyIDs, err := contract.GatewayProviderKeyIDs(chain)
+	if err != nil {
+		return fmt.Errorf("list provider keys: %w", err)
+	}
+
+	return g.BuildFromData(models, routes, keyIDs)
 }
 
 // BuildFromData 直接从模型/路由数据重建端点缓存，便于测试和外部批量更新。
-func (g *GatewayEndpointIndex) BuildFromData(models []cgateway.ModelInfoWithProvider, routes []cgateway.ModelRouteWithID) error {
+// keyIDs 为 modelID → 该模型门限加密 provider key 的 keyID 列表。
+func (g *GatewayEndpointIndex) BuildFromData(models []cgateway.ModelInfoWithProvider, routes []cgateway.ModelRouteWithID, keyIDs map[uint64][]uint64) error {
 	modelByID := make(map[uint64]cgateway.ModelInfoWithProvider, len(models))
 	for _, m := range models {
 		modelByID[m.ID] = m
 	}
 
 	byProviderModel := make(map[string]*scheduler.ModelRoute)
+	keyedModels := make(map[uint64]bool, len(keyIDs))
+	for id, ids := range keyIDs {
+		if len(ids) > 0 {
+			keyedModels[id] = true
+		}
+	}
 
 	for _, m := range models {
 		if !m.Model.IsActive || !m.Provider.IsActive {
 			continue
 		}
 
-		route := scheduler.BuildModelRoute(m)
+		route := scheduler.BuildModelRoute(m, keyIDs[m.ID])
 		if len(route.Endpoints) == 0 {
 			continue
 		}
@@ -100,7 +117,7 @@ func (g *GatewayEndpointIndex) BuildFromData(models []cgateway.ModelInfoWithProv
 			if !ok || !m.Model.IsActive || !m.Provider.IsActive {
 				continue
 			}
-			eps := scheduler.BuildEndpointsFromModelInfo(m.ID, &m.Model, &m.Provider)
+			eps := scheduler.BuildEndpointsFromModelInfo(m.ID, &m.Model, &m.Provider, keyIDs[m.ID])
 			if len(eps) == 0 {
 				continue
 			}
@@ -134,10 +151,18 @@ func (g *GatewayEndpointIndex) BuildFromData(models []cgateway.ModelInfoWithProv
 	defer g.mu.Unlock()
 	g.byProviderModel = byProviderModel
 	g.byRoute = byRoute
+	g.keyedModels = keyedModels
 
 	Logger("GatewayEndpointIndex built provider_model=%d route=%d",
 		len(byProviderModel), len(byRoute))
 	return nil
+}
+
+// KeyedModelIDs 返回配置了加密 provider key 的模型集合（modelID → true）。
+func (g *GatewayEndpointIndex) KeyedModelIDs() map[uint64]bool {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.keyedModels
 }
 
 // Resolve 实现 scheduler.ModelResolver。

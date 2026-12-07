@@ -9,7 +9,7 @@ import (
 	"context"
 	"encoding/binary"
 
-	"github.com/computeflux/tee-provider/pkg/types/teetypes"
+	"github.com/computeflux/tee-provider/pkg/teetypes"
 	"github.com/computeflux/tee-provider/tee-chain/runtime/store"
 	"github.com/tetratelabs/wazero"
 	wazapi "github.com/tetratelabs/wazero/api"
@@ -20,12 +20,12 @@ var i32, i64 = wazapi.ValueTypeI32, wazapi.ValueTypeI64
 // Error codes returned by host functions to WASM.
 // 宿主函数返回给 WASM 的错误码。
 const (
-	errOK             = uint64(0)          // success
-	errMem            = uint64(0xFFFFFFFF) // memory access error
-	errStorage        = uint64(0xFFFFFFFE) // storage operation error
-	errBufTooSmall    = uint64(0xFFFFFFFD) // output buffer too small
-	errKeyNotFound    = uint64(0xFFFFFFFC) // key not found
-	errEventInvalid   = uint64(0xFFFFFFFB) // invalid event type (empty / reserved / bad format)
+	errOK           = uint64(0)          // success
+	errMem          = uint64(0xFFFFFFFF) // memory access error
+	errStorage      = uint64(0xFFFFFFFE) // storage operation error
+	errBufTooSmall  = uint64(0xFFFFFFFD) // output buffer too small
+	errKeyNotFound  = uint64(0xFFFFFFFC) // key not found
+	errEventInvalid = uint64(0xFFFFFFFB) // invalid event type (empty / reserved / bad format)
 )
 
 // copyBytes deep-copies a byte slice.

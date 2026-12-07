@@ -1624,6 +1624,10 @@ type SecretBox struct {
 	//	*SecretBox_Req
 	//	*SecretBox_SharesResp
 	//	*SecretBox_Resp
+	//	*SecretBox_AuthSeedReq
+	//	*SecretBox_AuthSeedResp
+	//	*SecretBox_ProviderKeyReq
+	//	*SecretBox_ProviderKeyResp
 	Payload       isSecretBox_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1707,6 +1711,42 @@ func (x *SecretBox) GetResp() *DecryptResp {
 	return nil
 }
 
+func (x *SecretBox) GetAuthSeedReq() *ReencryptAuthSeedReqMsg {
+	if x != nil {
+		if x, ok := x.Payload.(*SecretBox_AuthSeedReq); ok {
+			return x.AuthSeedReq
+		}
+	}
+	return nil
+}
+
+func (x *SecretBox) GetAuthSeedResp() *ReencryptAuthSeedRespMsg {
+	if x != nil {
+		if x, ok := x.Payload.(*SecretBox_AuthSeedResp); ok {
+			return x.AuthSeedResp
+		}
+	}
+	return nil
+}
+
+func (x *SecretBox) GetProviderKeyReq() *ReencryptProviderKeyReqMsg {
+	if x != nil {
+		if x, ok := x.Payload.(*SecretBox_ProviderKeyReq); ok {
+			return x.ProviderKeyReq
+		}
+	}
+	return nil
+}
+
+func (x *SecretBox) GetProviderKeyResp() *ReencryptProviderKeyRespMsg {
+	if x != nil {
+		if x, ok := x.Payload.(*SecretBox_ProviderKeyResp); ok {
+			return x.ProviderKeyResp
+		}
+	}
+	return nil
+}
+
 type isSecretBox_Payload interface {
 	isSecretBox_Payload()
 }
@@ -1723,11 +1763,428 @@ type SecretBox_Resp struct {
 	Resp *DecryptResp `protobuf:"bytes,6,opt,name=resp,proto3,oneof"`
 }
 
+type SecretBox_AuthSeedReq struct {
+	AuthSeedReq *ReencryptAuthSeedReqMsg `protobuf:"bytes,7,opt,name=auth_seed_req,json=authSeedReq,proto3,oneof"`
+}
+
+type SecretBox_AuthSeedResp struct {
+	AuthSeedResp *ReencryptAuthSeedRespMsg `protobuf:"bytes,8,opt,name=auth_seed_resp,json=authSeedResp,proto3,oneof"`
+}
+
+type SecretBox_ProviderKeyReq struct {
+	ProviderKeyReq *ReencryptProviderKeyReqMsg `protobuf:"bytes,9,opt,name=provider_key_req,json=providerKeyReq,proto3,oneof"`
+}
+
+type SecretBox_ProviderKeyResp struct {
+	ProviderKeyResp *ReencryptProviderKeyRespMsg `protobuf:"bytes,10,opt,name=provider_key_resp,json=providerKeyResp,proto3,oneof"`
+}
+
 func (*SecretBox_Req) isSecretBox_Payload() {}
 
 func (*SecretBox_SharesResp) isSecretBox_Payload() {}
 
 func (*SecretBox_Resp) isSecretBox_Payload() {}
+
+func (*SecretBox_AuthSeedReq) isSecretBox_Payload() {}
+
+func (*SecretBox_AuthSeedResp) isSecretBox_Payload() {}
+
+func (*SecretBox_ProviderKeyReq) isSecretBox_Payload() {}
+
+func (*SecretBox_ProviderKeyResp) isSecretBox_Payload() {}
+
+// reencReplyBytes 的 proto 编码（ReencryptReply 的 Share.I/V + Challenge + Proof）
+type ReencryptReplyBytes struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	I             uint32                 `protobuf:"varint,1,opt,name=i,proto3" json:"i,omitempty"`
+	V             []byte                 `protobuf:"bytes,2,opt,name=v,proto3" json:"v,omitempty"`
+	Chall         []byte                 `protobuf:"bytes,3,opt,name=chall,proto3" json:"chall,omitempty"`
+	Proof         []byte                 `protobuf:"bytes,4,opt,name=proof,proto3" json:"proof,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReencryptReplyBytes) Reset() {
+	*x = ReencryptReplyBytes{}
+	mi := &file_tx_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReencryptReplyBytes) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReencryptReplyBytes) ProtoMessage() {}
+
+func (x *ReencryptReplyBytes) ProtoReflect() protoreflect.Message {
+	mi := &file_tx_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReencryptReplyBytes.ProtoReflect.Descriptor instead.
+func (*ReencryptReplyBytes) Descriptor() ([]byte, []int) {
+	return file_tx_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ReencryptReplyBytes) GetI() uint32 {
+	if x != nil {
+		return x.I
+	}
+	return 0
+}
+
+func (x *ReencryptReplyBytes) GetV() []byte {
+	if x != nil {
+		return x.V
+	}
+	return nil
+}
+
+func (x *ReencryptReplyBytes) GetChall() []byte {
+	if x != nil {
+		return x.Chall
+	}
+	return nil
+}
+
+func (x *ReencryptReplyBytes) GetProof() []byte {
+	if x != nil {
+		return x.Proof
+	}
+	return nil
+}
+
+// auth seed 门限重加密请求（创世锚点，密文随请求携带，见 docs/encryption-design.md §4）
+type ReencryptAuthSeedReqMsg struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ReqId         uint64                 `protobuf:"varint,1,opt,name=req_id,json=reqId,proto3" json:"req_id,omitempty"`
+	NameSpace     []byte                 `protobuf:"bytes,2,opt,name=name_space,json=nameSpace,proto3" json:"name_space,omitempty"`      // 20-byte auth seed reader id
+	Index         uint64                 `protobuf:"varint,3,opt,name=index,proto3" json:"index,omitempty"`                              // secret index（authSeedIdx）
+	ReaderPub     []byte                 `protobuf:"bytes,4,opt,name=reader_pub,json=readerPub,proto3" json:"reader_pub,omitempty"`      // reader 临时公钥（Ed25519 点，32B）
+	RawEncCmt     []byte                 `protobuf:"bytes,5,opt,name=raw_enc_cmt,json=rawEncCmt,proto3" json:"raw_enc_cmt,omitempty"`    // 创世世代密文承诺
+	RawEncScrt    [][]byte               `protobuf:"bytes,6,rep,name=raw_enc_scrt,json=rawEncScrt,proto3" json:"raw_enc_scrt,omitempty"` // 创世世代加密密钥切片
+	SeedCheck     []byte                 `protobuf:"bytes,7,opt,name=seed_check,json=seedCheck,proto3" json:"seed_check,omitempty"`      // 解密后校验承诺
+	SelfReply     *ReencryptReplyBytes   `protobuf:"bytes,8,opt,name=self_reply,json=selfReply,proto3" json:"self_reply,omitempty"`      // 发起节点自己那份重加密回复
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReencryptAuthSeedReqMsg) Reset() {
+	*x = ReencryptAuthSeedReqMsg{}
+	mi := &file_tx_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReencryptAuthSeedReqMsg) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReencryptAuthSeedReqMsg) ProtoMessage() {}
+
+func (x *ReencryptAuthSeedReqMsg) ProtoReflect() protoreflect.Message {
+	mi := &file_tx_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReencryptAuthSeedReqMsg.ProtoReflect.Descriptor instead.
+func (*ReencryptAuthSeedReqMsg) Descriptor() ([]byte, []int) {
+	return file_tx_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *ReencryptAuthSeedReqMsg) GetReqId() uint64 {
+	if x != nil {
+		return x.ReqId
+	}
+	return 0
+}
+
+func (x *ReencryptAuthSeedReqMsg) GetNameSpace() []byte {
+	if x != nil {
+		return x.NameSpace
+	}
+	return nil
+}
+
+func (x *ReencryptAuthSeedReqMsg) GetIndex() uint64 {
+	if x != nil {
+		return x.Index
+	}
+	return 0
+}
+
+func (x *ReencryptAuthSeedReqMsg) GetReaderPub() []byte {
+	if x != nil {
+		return x.ReaderPub
+	}
+	return nil
+}
+
+func (x *ReencryptAuthSeedReqMsg) GetRawEncCmt() []byte {
+	if x != nil {
+		return x.RawEncCmt
+	}
+	return nil
+}
+
+func (x *ReencryptAuthSeedReqMsg) GetRawEncScrt() [][]byte {
+	if x != nil {
+		return x.RawEncScrt
+	}
+	return nil
+}
+
+func (x *ReencryptAuthSeedReqMsg) GetSeedCheck() []byte {
+	if x != nil {
+		return x.SeedCheck
+	}
+	return nil
+}
+
+func (x *ReencryptAuthSeedReqMsg) GetSelfReply() *ReencryptReplyBytes {
+	if x != nil {
+		return x.SelfReply
+	}
+	return nil
+}
+
+// auth seed 门限重加密回复
+type ReencryptAuthSeedRespMsg struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ReqId         uint64                 `protobuf:"varint,1,opt,name=req_id,json=reqId,proto3" json:"req_id,omitempty"`
+	From          string                 `protobuf:"bytes,2,opt,name=from,proto3" json:"from,omitempty"` // 应答节点 P2P 公钥（hex）
+	Reply         *ReencryptReplyBytes   `protobuf:"bytes,3,opt,name=reply,proto3" json:"reply,omitempty"`
+	Error         string                 `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"` // 非空表示应答失败（临时态）
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReencryptAuthSeedRespMsg) Reset() {
+	*x = ReencryptAuthSeedRespMsg{}
+	mi := &file_tx_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReencryptAuthSeedRespMsg) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReencryptAuthSeedRespMsg) ProtoMessage() {}
+
+func (x *ReencryptAuthSeedRespMsg) ProtoReflect() protoreflect.Message {
+	mi := &file_tx_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReencryptAuthSeedRespMsg.ProtoReflect.Descriptor instead.
+func (*ReencryptAuthSeedRespMsg) Descriptor() ([]byte, []int) {
+	return file_tx_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *ReencryptAuthSeedRespMsg) GetReqId() uint64 {
+	if x != nil {
+		return x.ReqId
+	}
+	return 0
+}
+
+func (x *ReencryptAuthSeedRespMsg) GetFrom() string {
+	if x != nil {
+		return x.From
+	}
+	return ""
+}
+
+func (x *ReencryptAuthSeedRespMsg) GetReply() *ReencryptReplyBytes {
+	if x != nil {
+		return x.Reply
+	}
+	return nil
+}
+
+func (x *ReencryptAuthSeedRespMsg) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+// provider key 门限重加密请求（epoch 锚点，密文随请求携带，见 docs/encryption-design.md §5）
+type ReencryptProviderKeyReqMsg struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ReqId         uint64                 `protobuf:"varint,1,opt,name=req_id,json=reqId,proto3" json:"req_id,omitempty"`
+	KeyId         uint64                 `protobuf:"varint,2,opt,name=key_id,json=keyId,proto3" json:"key_id,omitempty"`                 // provider key id（缓存键 + 上下文）
+	ReaderPub     []byte                 `protobuf:"bytes,3,opt,name=reader_pub,json=readerPub,proto3" json:"reader_pub,omitempty"`      // reader 临时公钥（Ed25519 点，32B）
+	RawEncCmt     []byte                 `protobuf:"bytes,4,opt,name=raw_enc_cmt,json=rawEncCmt,proto3" json:"raw_enc_cmt,omitempty"`    // 密文承诺
+	RawEncScrt    [][]byte               `protobuf:"bytes,5,rep,name=raw_enc_scrt,json=rawEncScrt,proto3" json:"raw_enc_scrt,omitempty"` // 加密密钥切片
+	SelfReply     *ReencryptReplyBytes   `protobuf:"bytes,6,opt,name=self_reply,json=selfReply,proto3" json:"self_reply,omitempty"`      // 发起节点自己那份重加密回复
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReencryptProviderKeyReqMsg) Reset() {
+	*x = ReencryptProviderKeyReqMsg{}
+	mi := &file_tx_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReencryptProviderKeyReqMsg) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReencryptProviderKeyReqMsg) ProtoMessage() {}
+
+func (x *ReencryptProviderKeyReqMsg) ProtoReflect() protoreflect.Message {
+	mi := &file_tx_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReencryptProviderKeyReqMsg.ProtoReflect.Descriptor instead.
+func (*ReencryptProviderKeyReqMsg) Descriptor() ([]byte, []int) {
+	return file_tx_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *ReencryptProviderKeyReqMsg) GetReqId() uint64 {
+	if x != nil {
+		return x.ReqId
+	}
+	return 0
+}
+
+func (x *ReencryptProviderKeyReqMsg) GetKeyId() uint64 {
+	if x != nil {
+		return x.KeyId
+	}
+	return 0
+}
+
+func (x *ReencryptProviderKeyReqMsg) GetReaderPub() []byte {
+	if x != nil {
+		return x.ReaderPub
+	}
+	return nil
+}
+
+func (x *ReencryptProviderKeyReqMsg) GetRawEncCmt() []byte {
+	if x != nil {
+		return x.RawEncCmt
+	}
+	return nil
+}
+
+func (x *ReencryptProviderKeyReqMsg) GetRawEncScrt() [][]byte {
+	if x != nil {
+		return x.RawEncScrt
+	}
+	return nil
+}
+
+func (x *ReencryptProviderKeyReqMsg) GetSelfReply() *ReencryptReplyBytes {
+	if x != nil {
+		return x.SelfReply
+	}
+	return nil
+}
+
+// provider key 门限重加密回复
+type ReencryptProviderKeyRespMsg struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ReqId         uint64                 `protobuf:"varint,1,opt,name=req_id,json=reqId,proto3" json:"req_id,omitempty"`
+	From          string                 `protobuf:"bytes,2,opt,name=from,proto3" json:"from,omitempty"` // 应答节点 P2P 公钥（hex）
+	Reply         *ReencryptReplyBytes   `protobuf:"bytes,3,opt,name=reply,proto3" json:"reply,omitempty"`
+	Error         string                 `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"` // 非空表示应答失败（临时态）
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReencryptProviderKeyRespMsg) Reset() {
+	*x = ReencryptProviderKeyRespMsg{}
+	mi := &file_tx_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReencryptProviderKeyRespMsg) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReencryptProviderKeyRespMsg) ProtoMessage() {}
+
+func (x *ReencryptProviderKeyRespMsg) ProtoReflect() protoreflect.Message {
+	mi := &file_tx_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReencryptProviderKeyRespMsg.ProtoReflect.Descriptor instead.
+func (*ReencryptProviderKeyRespMsg) Descriptor() ([]byte, []int) {
+	return file_tx_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ReencryptProviderKeyRespMsg) GetReqId() uint64 {
+	if x != nil {
+		return x.ReqId
+	}
+	return 0
+}
+
+func (x *ReencryptProviderKeyRespMsg) GetFrom() string {
+	if x != nil {
+		return x.From
+	}
+	return ""
+}
+
+func (x *ReencryptProviderKeyRespMsg) GetReply() *ReencryptReplyBytes {
+	if x != nil {
+		return x.Reply
+	}
+	return nil
+}
+
+func (x *ReencryptProviderKeyRespMsg) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
 
 // secret data
 type SecretStore struct {
@@ -1740,7 +2197,7 @@ type SecretStore struct {
 
 func (x *SecretStore) Reset() {
 	*x = SecretStore{}
-	mi := &file_tx_proto_msgTypes[21]
+	mi := &file_tx_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1752,7 +2209,7 @@ func (x *SecretStore) String() string {
 func (*SecretStore) ProtoMessage() {}
 
 func (x *SecretStore) ProtoReflect() protoreflect.Message {
-	mi := &file_tx_proto_msgTypes[21]
+	mi := &file_tx_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1765,7 +2222,7 @@ func (x *SecretStore) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecretStore.ProtoReflect.Descriptor instead.
 func (*SecretStore) Descriptor() ([]byte, []int) {
-	return file_tx_proto_rawDescGZIP(), []int{21}
+	return file_tx_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *SecretStore) GetRawEncCmt() []byte {
@@ -1795,7 +2252,7 @@ type DecryptShare struct {
 
 func (x *DecryptShare) Reset() {
 	*x = DecryptShare{}
-	mi := &file_tx_proto_msgTypes[22]
+	mi := &file_tx_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1807,7 +2264,7 @@ func (x *DecryptShare) String() string {
 func (*DecryptShare) ProtoMessage() {}
 
 func (x *DecryptShare) ProtoReflect() protoreflect.Message {
-	mi := &file_tx_proto_msgTypes[22]
+	mi := &file_tx_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1820,7 +2277,7 @@ func (x *DecryptShare) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecryptShare.ProtoReflect.Descriptor instead.
 func (*DecryptShare) Descriptor() ([]byte, []int) {
-	return file_tx_proto_rawDescGZIP(), []int{22}
+	return file_tx_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *DecryptShare) GetShareIndex() int32 {
@@ -1864,7 +2321,7 @@ type DecryptSharesResp struct {
 
 func (x *DecryptSharesResp) Reset() {
 	*x = DecryptSharesResp{}
-	mi := &file_tx_proto_msgTypes[23]
+	mi := &file_tx_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1876,7 +2333,7 @@ func (x *DecryptSharesResp) String() string {
 func (*DecryptSharesResp) ProtoMessage() {}
 
 func (x *DecryptSharesResp) ProtoReflect() protoreflect.Message {
-	mi := &file_tx_proto_msgTypes[23]
+	mi := &file_tx_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1889,7 +2346,7 @@ func (x *DecryptSharesResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecryptSharesResp.ProtoReflect.Descriptor instead.
 func (*DecryptSharesResp) Descriptor() ([]byte, []int) {
-	return file_tx_proto_rawDescGZIP(), []int{23}
+	return file_tx_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *DecryptSharesResp) GetReq() *PodStart {
@@ -1932,7 +2389,7 @@ type DecryptResp struct {
 
 func (x *DecryptResp) Reset() {
 	*x = DecryptResp{}
-	mi := &file_tx_proto_msgTypes[24]
+	mi := &file_tx_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1944,7 +2401,7 @@ func (x *DecryptResp) String() string {
 func (*DecryptResp) ProtoMessage() {}
 
 func (x *DecryptResp) ProtoReflect() protoreflect.Message {
-	mi := &file_tx_proto_msgTypes[24]
+	mi := &file_tx_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1957,7 +2414,7 @@ func (x *DecryptResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecryptResp.ProtoReflect.Descriptor instead.
 func (*DecryptResp) Descriptor() ([]byte, []int) {
-	return file_tx_proto_rawDescGZIP(), []int{24}
+	return file_tx_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *DecryptResp) GetDkgKey() []byte {
@@ -1992,7 +2449,7 @@ type Secret struct {
 
 func (x *Secret) Reset() {
 	*x = Secret{}
-	mi := &file_tx_proto_msgTypes[25]
+	mi := &file_tx_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2004,7 +2461,7 @@ func (x *Secret) String() string {
 func (*Secret) ProtoMessage() {}
 
 func (x *Secret) ProtoReflect() protoreflect.Message {
-	mi := &file_tx_proto_msgTypes[25]
+	mi := &file_tx_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2017,7 +2474,7 @@ func (x *Secret) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Secret.ProtoReflect.Descriptor instead.
 func (*Secret) Descriptor() ([]byte, []int) {
-	return file_tx_proto_rawDescGZIP(), []int{25}
+	return file_tx_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *Secret) GetXncCmt() []byte {
@@ -2045,7 +2502,7 @@ type TeeTrigger struct {
 
 func (x *TeeTrigger) Reset() {
 	*x = TeeTrigger{}
-	mi := &file_tx_proto_msgTypes[26]
+	mi := &file_tx_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2057,7 +2514,7 @@ func (x *TeeTrigger) String() string {
 func (*TeeTrigger) ProtoMessage() {}
 
 func (x *TeeTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_tx_proto_msgTypes[26]
+	mi := &file_tx_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2070,7 +2527,7 @@ func (x *TeeTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TeeTrigger.ProtoReflect.Descriptor instead.
 func (*TeeTrigger) Descriptor() ([]byte, []int) {
-	return file_tx_proto_rawDescGZIP(), []int{26}
+	return file_tx_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *TeeTrigger) GetTee() *TeeCall {
@@ -2106,7 +2563,7 @@ type ApiReq struct {
 
 func (x *ApiReq) Reset() {
 	*x = ApiReq{}
-	mi := &file_tx_proto_msgTypes[27]
+	mi := &file_tx_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2118,7 +2575,7 @@ func (x *ApiReq) String() string {
 func (*ApiReq) ProtoMessage() {}
 
 func (x *ApiReq) ProtoReflect() protoreflect.Message {
-	mi := &file_tx_proto_msgTypes[27]
+	mi := &file_tx_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2131,7 +2588,7 @@ func (x *ApiReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApiReq.ProtoReflect.Descriptor instead.
 func (*ApiReq) Descriptor() ([]byte, []int) {
-	return file_tx_proto_rawDescGZIP(), []int{27}
+	return file_tx_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ApiReq) GetUrl() []byte {
@@ -2166,7 +2623,7 @@ type ApiResp struct {
 
 func (x *ApiResp) Reset() {
 	*x = ApiResp{}
-	mi := &file_tx_proto_msgTypes[28]
+	mi := &file_tx_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2178,7 +2635,7 @@ func (x *ApiResp) String() string {
 func (*ApiResp) ProtoMessage() {}
 
 func (x *ApiResp) ProtoReflect() protoreflect.Message {
-	mi := &file_tx_proto_msgTypes[28]
+	mi := &file_tx_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2191,7 +2648,7 @@ func (x *ApiResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApiResp.ProtoReflect.Descriptor instead.
 func (*ApiResp) Descriptor() ([]byte, []int) {
-	return file_tx_proto_rawDescGZIP(), []int{28}
+	return file_tx_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ApiResp) GetCode() int32 {
@@ -2227,7 +2684,7 @@ type PeerMsg struct {
 
 func (x *PeerMsg) Reset() {
 	*x = PeerMsg{}
-	mi := &file_tx_proto_msgTypes[29]
+	mi := &file_tx_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2239,7 +2696,7 @@ func (x *PeerMsg) String() string {
 func (*PeerMsg) ProtoMessage() {}
 
 func (x *PeerMsg) ProtoReflect() protoreflect.Message {
-	mi := &file_tx_proto_msgTypes[29]
+	mi := &file_tx_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2252,7 +2709,7 @@ func (x *PeerMsg) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerMsg.ProtoReflect.Descriptor instead.
 func (*PeerMsg) Descriptor() ([]byte, []int) {
-	return file_tx_proto_rawDescGZIP(), []int{29}
+	return file_tx_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *PeerMsg) GetTo() *To {
@@ -2451,15 +2908,59 @@ const file_tx_proto_rawDesc = "" +
 	"\x05index\x18\x02 \x01(\x04R\x05index\x12\x12\n" +
 	"\x04data\x18\x03 \x01(\fR\x04data\x12\x12\n" +
 	"\x04time\x18\x04 \x01(\x04R\x04time\x12\x12\n" +
-	"\x04hash\x18\x05 \x01(\fR\x04hash\"\xd1\x01\n" +
+	"\x04hash\x18\x05 \x01(\fR\x04hash\"\x81\x04\n" +
 	"\tSecretBox\x12\x12\n" +
 	"\x04from\x18\x01 \x01(\tR\x04from\x12\x19\n" +
 	"\x02to\x18\x02 \x01(\v2\t.model.ToR\x02to\x12#\n" +
 	"\x03req\x18\x04 \x01(\v2\x0f.model.PodStartH\x00R\x03req\x12;\n" +
 	"\vshares_resp\x18\x05 \x01(\v2\x18.model.DecryptSharesRespH\x00R\n" +
 	"sharesResp\x12(\n" +
-	"\x04resp\x18\x06 \x01(\v2\x12.model.DecryptRespH\x00R\x04respB\t\n" +
-	"\apayload\"O\n" +
+	"\x04resp\x18\x06 \x01(\v2\x12.model.DecryptRespH\x00R\x04resp\x12D\n" +
+	"\rauth_seed_req\x18\a \x01(\v2\x1e.model.ReencryptAuthSeedReqMsgH\x00R\vauthSeedReq\x12G\n" +
+	"\x0eauth_seed_resp\x18\b \x01(\v2\x1f.model.ReencryptAuthSeedRespMsgH\x00R\fauthSeedResp\x12M\n" +
+	"\x10provider_key_req\x18\t \x01(\v2!.model.ReencryptProviderKeyReqMsgH\x00R\x0eproviderKeyReq\x12P\n" +
+	"\x11provider_key_resp\x18\n" +
+	" \x01(\v2\".model.ReencryptProviderKeyRespMsgH\x00R\x0fproviderKeyRespB\t\n" +
+	"\apayload\"]\n" +
+	"\x13ReencryptReplyBytes\x12\f\n" +
+	"\x01i\x18\x01 \x01(\rR\x01i\x12\f\n" +
+	"\x01v\x18\x02 \x01(\fR\x01v\x12\x14\n" +
+	"\x05chall\x18\x03 \x01(\fR\x05chall\x12\x14\n" +
+	"\x05proof\x18\x04 \x01(\fR\x05proof\"\xa0\x02\n" +
+	"\x17ReencryptAuthSeedReqMsg\x12\x15\n" +
+	"\x06req_id\x18\x01 \x01(\x04R\x05reqId\x12\x1d\n" +
+	"\n" +
+	"name_space\x18\x02 \x01(\fR\tnameSpace\x12\x14\n" +
+	"\x05index\x18\x03 \x01(\x04R\x05index\x12\x1d\n" +
+	"\n" +
+	"reader_pub\x18\x04 \x01(\fR\treaderPub\x12\x1e\n" +
+	"\vraw_enc_cmt\x18\x05 \x01(\fR\trawEncCmt\x12 \n" +
+	"\fraw_enc_scrt\x18\x06 \x03(\fR\n" +
+	"rawEncScrt\x12\x1d\n" +
+	"\n" +
+	"seed_check\x18\a \x01(\fR\tseedCheck\x129\n" +
+	"\n" +
+	"self_reply\x18\b \x01(\v2\x1a.model.ReencryptReplyBytesR\tselfReply\"\x8d\x01\n" +
+	"\x18ReencryptAuthSeedRespMsg\x12\x15\n" +
+	"\x06req_id\x18\x01 \x01(\x04R\x05reqId\x12\x12\n" +
+	"\x04from\x18\x02 \x01(\tR\x04from\x120\n" +
+	"\x05reply\x18\x03 \x01(\v2\x1a.model.ReencryptReplyBytesR\x05reply\x12\x14\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\"\xe6\x01\n" +
+	"\x1aReencryptProviderKeyReqMsg\x12\x15\n" +
+	"\x06req_id\x18\x01 \x01(\x04R\x05reqId\x12\x15\n" +
+	"\x06key_id\x18\x02 \x01(\x04R\x05keyId\x12\x1d\n" +
+	"\n" +
+	"reader_pub\x18\x03 \x01(\fR\treaderPub\x12\x1e\n" +
+	"\vraw_enc_cmt\x18\x04 \x01(\fR\trawEncCmt\x12 \n" +
+	"\fraw_enc_scrt\x18\x05 \x03(\fR\n" +
+	"rawEncScrt\x129\n" +
+	"\n" +
+	"self_reply\x18\x06 \x01(\v2\x1a.model.ReencryptReplyBytesR\tselfReply\"\x90\x01\n" +
+	"\x1bReencryptProviderKeyRespMsg\x12\x15\n" +
+	"\x06req_id\x18\x01 \x01(\x04R\x05reqId\x12\x12\n" +
+	"\x04from\x18\x02 \x01(\tR\x04from\x120\n" +
+	"\x05reply\x18\x03 \x01(\v2\x1a.model.ReencryptReplyBytesR\x05reply\x12\x14\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\"O\n" +
 	"\vSecretStore\x12\x1e\n" +
 	"\vraw_enc_cmt\x18\x01 \x01(\fR\trawEncCmt\x12 \n" +
 	"\fraw_enc_scrt\x18\x02 \x03(\fR\n" +
@@ -2530,42 +3031,47 @@ func file_tx_proto_rawDescGZIP() []byte {
 	return file_tx_proto_rawDescData
 }
 
-var file_tx_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
+var file_tx_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
 var file_tx_proto_goTypes = []any{
-	(*Tx)(nil),                // 0: model.Tx
-	(*SysCall)(nil),           // 1: model.SysCall
-	(*RelaySync)(nil),         // 2: model.RelaySync
-	(*ContractCall)(nil),      // 3: model.ContractCall
-	(*SideValidator)(nil),     // 4: model.SideValidator
-	(*EpochEnd)(nil),          // 5: model.EpochEnd
-	(*Bridge)(nil),            // 6: model.Bridge
-	(*DkgMessage)(nil),        // 7: model.DkgMessage
-	(*SyncTxStart)(nil),       // 8: model.SyncTxStart
-	(*SyncTxEnd)(nil),         // 9: model.SyncTxEnd
-	(*BlockPartialSign)(nil),  // 10: model.BlockPartialSign
-	(*To)(nil),                // 11: model.To
-	(*Nodes)(nil),             // 12: model.Nodes
-	(*TeeCall)(nil),           // 13: model.TeeCall
-	(*PodStart)(nil),          // 14: model.PodStart
-	(*PodMint)(nil),           // 15: model.PodMint
-	(*BridgeCall)(nil),        // 16: model.BridgeCall
-	(*TeeVerifyResult)(nil),   // 17: model.TeeVerifyResult
-	(*UploadSecret)(nil),      // 18: model.UploadSecret
-	(*InitDisk)(nil),          // 19: model.InitDisk
-	(*SecretBox)(nil),         // 20: model.SecretBox
-	(*SecretStore)(nil),       // 21: model.SecretStore
-	(*DecryptShare)(nil),      // 22: model.DecryptShare
-	(*DecryptSharesResp)(nil), // 23: model.DecryptSharesResp
-	(*DecryptResp)(nil),       // 24: model.DecryptResp
-	(*Secret)(nil),            // 25: model.Secret
-	(*TeeTrigger)(nil),        // 26: model.TeeTrigger
-	(*ApiReq)(nil),            // 27: model.ApiReq
-	(*ApiResp)(nil),           // 28: model.ApiResp
-	(*PeerMsg)(nil),           // 29: model.PeerMsg
-	nil,                       // 30: model.DecryptSharesResp.SecretSharesEntry
-	nil,                       // 31: model.DecryptSharesResp.DiskSharesEntry
-	nil,                       // 32: model.DecryptResp.SecretsEntry
-	nil,                       // 33: model.DecryptResp.DiskKeysEntry
+	(*Tx)(nil),                          // 0: model.Tx
+	(*SysCall)(nil),                     // 1: model.SysCall
+	(*RelaySync)(nil),                   // 2: model.RelaySync
+	(*ContractCall)(nil),                // 3: model.ContractCall
+	(*SideValidator)(nil),               // 4: model.SideValidator
+	(*EpochEnd)(nil),                    // 5: model.EpochEnd
+	(*Bridge)(nil),                      // 6: model.Bridge
+	(*DkgMessage)(nil),                  // 7: model.DkgMessage
+	(*SyncTxStart)(nil),                 // 8: model.SyncTxStart
+	(*SyncTxEnd)(nil),                   // 9: model.SyncTxEnd
+	(*BlockPartialSign)(nil),            // 10: model.BlockPartialSign
+	(*To)(nil),                          // 11: model.To
+	(*Nodes)(nil),                       // 12: model.Nodes
+	(*TeeCall)(nil),                     // 13: model.TeeCall
+	(*PodStart)(nil),                    // 14: model.PodStart
+	(*PodMint)(nil),                     // 15: model.PodMint
+	(*BridgeCall)(nil),                  // 16: model.BridgeCall
+	(*TeeVerifyResult)(nil),             // 17: model.TeeVerifyResult
+	(*UploadSecret)(nil),                // 18: model.UploadSecret
+	(*InitDisk)(nil),                    // 19: model.InitDisk
+	(*SecretBox)(nil),                   // 20: model.SecretBox
+	(*ReencryptReplyBytes)(nil),         // 21: model.ReencryptReplyBytes
+	(*ReencryptAuthSeedReqMsg)(nil),     // 22: model.ReencryptAuthSeedReqMsg
+	(*ReencryptAuthSeedRespMsg)(nil),    // 23: model.ReencryptAuthSeedRespMsg
+	(*ReencryptProviderKeyReqMsg)(nil),  // 24: model.ReencryptProviderKeyReqMsg
+	(*ReencryptProviderKeyRespMsg)(nil), // 25: model.ReencryptProviderKeyRespMsg
+	(*SecretStore)(nil),                 // 26: model.SecretStore
+	(*DecryptShare)(nil),                // 27: model.DecryptShare
+	(*DecryptSharesResp)(nil),           // 28: model.DecryptSharesResp
+	(*DecryptResp)(nil),                 // 29: model.DecryptResp
+	(*Secret)(nil),                      // 30: model.Secret
+	(*TeeTrigger)(nil),                  // 31: model.TeeTrigger
+	(*ApiReq)(nil),                      // 32: model.ApiReq
+	(*ApiResp)(nil),                     // 33: model.ApiResp
+	(*PeerMsg)(nil),                     // 34: model.PeerMsg
+	nil,                                 // 35: model.DecryptSharesResp.SecretSharesEntry
+	nil,                                 // 36: model.DecryptSharesResp.DiskSharesEntry
+	nil,                                 // 37: model.DecryptResp.SecretsEntry
+	nil,                                 // 38: model.DecryptResp.DiskKeysEntry
 }
 var file_tx_proto_depIdxs = []int32{
 	5,  // 0: model.SysCall.epoch_end:type_name -> model.EpochEnd
@@ -2584,27 +3090,35 @@ var file_tx_proto_depIdxs = []int32{
 	19, // 13: model.TeeCall.init_disk:type_name -> model.InitDisk
 	11, // 14: model.SecretBox.to:type_name -> model.To
 	14, // 15: model.SecretBox.req:type_name -> model.PodStart
-	23, // 16: model.SecretBox.shares_resp:type_name -> model.DecryptSharesResp
-	24, // 17: model.SecretBox.resp:type_name -> model.DecryptResp
-	14, // 18: model.DecryptSharesResp.req:type_name -> model.PodStart
-	30, // 19: model.DecryptSharesResp.secret_shares:type_name -> model.DecryptSharesResp.SecretSharesEntry
-	31, // 20: model.DecryptSharesResp.disk_shares:type_name -> model.DecryptSharesResp.DiskSharesEntry
-	32, // 21: model.DecryptResp.secrets:type_name -> model.DecryptResp.SecretsEntry
-	33, // 22: model.DecryptResp.disk_keys:type_name -> model.DecryptResp.DiskKeysEntry
-	13, // 23: model.TeeTrigger.tee:type_name -> model.TeeCall
-	11, // 24: model.PeerMsg.to:type_name -> model.To
-	7,  // 25: model.PeerMsg.dkg_message:type_name -> model.DkgMessage
-	10, // 26: model.PeerMsg.block_partial_sign:type_name -> model.BlockPartialSign
-	20, // 27: model.PeerMsg.secret_box:type_name -> model.SecretBox
-	22, // 28: model.DecryptSharesResp.SecretSharesEntry.value:type_name -> model.DecryptShare
-	22, // 29: model.DecryptSharesResp.DiskSharesEntry.value:type_name -> model.DecryptShare
-	25, // 30: model.DecryptResp.SecretsEntry.value:type_name -> model.Secret
-	25, // 31: model.DecryptResp.DiskKeysEntry.value:type_name -> model.Secret
-	32, // [32:32] is the sub-list for method output_type
-	32, // [32:32] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	28, // 16: model.SecretBox.shares_resp:type_name -> model.DecryptSharesResp
+	29, // 17: model.SecretBox.resp:type_name -> model.DecryptResp
+	22, // 18: model.SecretBox.auth_seed_req:type_name -> model.ReencryptAuthSeedReqMsg
+	23, // 19: model.SecretBox.auth_seed_resp:type_name -> model.ReencryptAuthSeedRespMsg
+	24, // 20: model.SecretBox.provider_key_req:type_name -> model.ReencryptProviderKeyReqMsg
+	25, // 21: model.SecretBox.provider_key_resp:type_name -> model.ReencryptProviderKeyRespMsg
+	21, // 22: model.ReencryptAuthSeedReqMsg.self_reply:type_name -> model.ReencryptReplyBytes
+	21, // 23: model.ReencryptAuthSeedRespMsg.reply:type_name -> model.ReencryptReplyBytes
+	21, // 24: model.ReencryptProviderKeyReqMsg.self_reply:type_name -> model.ReencryptReplyBytes
+	21, // 25: model.ReencryptProviderKeyRespMsg.reply:type_name -> model.ReencryptReplyBytes
+	14, // 26: model.DecryptSharesResp.req:type_name -> model.PodStart
+	35, // 27: model.DecryptSharesResp.secret_shares:type_name -> model.DecryptSharesResp.SecretSharesEntry
+	36, // 28: model.DecryptSharesResp.disk_shares:type_name -> model.DecryptSharesResp.DiskSharesEntry
+	37, // 29: model.DecryptResp.secrets:type_name -> model.DecryptResp.SecretsEntry
+	38, // 30: model.DecryptResp.disk_keys:type_name -> model.DecryptResp.DiskKeysEntry
+	13, // 31: model.TeeTrigger.tee:type_name -> model.TeeCall
+	11, // 32: model.PeerMsg.to:type_name -> model.To
+	7,  // 33: model.PeerMsg.dkg_message:type_name -> model.DkgMessage
+	10, // 34: model.PeerMsg.block_partial_sign:type_name -> model.BlockPartialSign
+	20, // 35: model.PeerMsg.secret_box:type_name -> model.SecretBox
+	27, // 36: model.DecryptSharesResp.SecretSharesEntry.value:type_name -> model.DecryptShare
+	27, // 37: model.DecryptSharesResp.DiskSharesEntry.value:type_name -> model.DecryptShare
+	30, // 38: model.DecryptResp.SecretsEntry.value:type_name -> model.Secret
+	30, // 39: model.DecryptResp.DiskKeysEntry.value:type_name -> model.Secret
+	40, // [40:40] is the sub-list for method output_type
+	40, // [40:40] is the sub-list for method input_type
+	40, // [40:40] is the sub-list for extension type_name
+	40, // [40:40] is the sub-list for extension extendee
+	0,  // [0:40] is the sub-list for field type_name
 }
 
 func init() { file_tx_proto_init() }
@@ -2638,8 +3152,12 @@ func file_tx_proto_init() {
 		(*SecretBox_Req)(nil),
 		(*SecretBox_SharesResp)(nil),
 		(*SecretBox_Resp)(nil),
+		(*SecretBox_AuthSeedReq)(nil),
+		(*SecretBox_AuthSeedResp)(nil),
+		(*SecretBox_ProviderKeyReq)(nil),
+		(*SecretBox_ProviderKeyResp)(nil),
 	}
-	file_tx_proto_msgTypes[29].OneofWrappers = []any{
+	file_tx_proto_msgTypes[34].OneofWrappers = []any{
 		(*PeerMsg_DkgMessage)(nil),
 		(*PeerMsg_BlockPartialSign)(nil),
 		(*PeerMsg_SecretBox)(nil),
@@ -2650,7 +3168,7 @@ func file_tx_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_tx_proto_rawDesc), len(file_tx_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   34,
+			NumMessages:   39,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

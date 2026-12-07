@@ -332,34 +332,39 @@ func TestCodec_Auth_RecoveryRequest_Zero(t *testing.T) {
 func TestCodec_Auth_AuthConfig(t *testing.T) {
 	v := auth.AuthConfig{
 		SMTPHost: "smtp.test.com", SMTPPort: 465, MockEmail: true,
-		SMTPUser: "user", SMTPPassword: "pass", SMTPFrom: "noreply@test.com",
+		SMTPUser: "user", SMTPFrom: "noreply@test.com",
 		SMTPFromName: "Test", OTPLength: 6, OTPTTLMins: 10,
-		GoogleClientID: "gid", GoogleClientSecret: "gsecret",
+		GoogleClientID:    "gid",
 		GoogleRedirectURL: "https://test.com/oauth/google",
+	}
+	testRoundTrip(t, &v)
+}
+
+func TestCodec_Auth_EncryptedAuthSecrets(t *testing.T) {
+	v := auth.EncryptedAuthSecrets{
+		Version: 3,
+		EncCmt:  make([]byte, 32),
+		EncScrt: [][]byte{{1, 2, 3}, {4, 5, 6}},
 	}
 	testRoundTrip(t, &v)
 }
 
 func TestCodec_Auth_AuthConfig_Full(t *testing.T) {
 	v := auth.AuthConfig{
-		SMTPHost:            "smtp.example.com",
-		SMTPPort:            587,
-		SMTPUser:            "admin",
-		SMTPPassword:        "pwd",
-		SMTPFrom:            "no-reply@example.com",
-		SMTPFromName:        "MyApp",
-		MockEmail:           false,
-		OTPLength:           6,
-		OTPTTLMins:          5,
-		GoogleClientID:      "google-id",
-		GoogleClientSecret:  "google-secret",
-		GoogleRedirectURL:   "https://app.com/auth/google/callback",
-		GitHubClientID:      "github-id",
-		GitHubClientSecret:  "github-secret",
-		GitHubRedirectURL:   "https://app.com/auth/github/callback",
-		TwitterClientID:     "twitter-id",
-		TwitterClientSecret: "twitter-secret",
-		TwitterRedirectURL:  "https://app.com/auth/twitter/callback",
+		SMTPHost:           "smtp.example.com",
+		SMTPPort:           587,
+		SMTPUser:           "admin",
+		SMTPFrom:           "no-reply@example.com",
+		SMTPFromName:       "MyApp",
+		MockEmail:          false,
+		OTPLength:          6,
+		OTPTTLMins:         5,
+		GoogleClientID:     "google-id",
+		GoogleRedirectURL:  "https://app.com/auth/google/callback",
+		GitHubClientID:     "github-id",
+		GitHubRedirectURL:  "https://app.com/auth/github/callback",
+		TwitterClientID:    "twitter-id",
+		TwitterRedirectURL: "https://app.com/auth/twitter/callback",
 	}
 	testRoundTrip(t, &v)
 }
@@ -1160,24 +1165,20 @@ func randRecoveryRequest(rng *rand.Rand) *auth.RecoveryRequest {
 
 func randAuthConfig(rng *rand.Rand) *auth.AuthConfig {
 	return &auth.AuthConfig{
-		SMTPHost:            randString(rng, 64),
-		SMTPPort:            rng.Uint32(),
-		SMTPUser:            randString(rng, 32),
-		SMTPPassword:        randString(rng, 32),
-		SMTPFrom:            randString(rng, 64),
-		SMTPFromName:        randString(rng, 32),
-		MockEmail:           rng.Intn(2) == 1,
-		OTPLength:           rng.Uint32(),
-		OTPTTLMins:          rng.Uint32(),
-		GoogleClientID:      randString(rng, 64),
-		GoogleClientSecret:  randString(rng, 64),
-		GoogleRedirectURL:   randString(rng, 128),
-		GitHubClientID:      randString(rng, 64),
-		GitHubClientSecret:  randString(rng, 64),
-		GitHubRedirectURL:   randString(rng, 128),
-		TwitterClientID:     randString(rng, 64),
-		TwitterClientSecret: randString(rng, 64),
-		TwitterRedirectURL:  randString(rng, 128),
+		SMTPHost:           randString(rng, 64),
+		SMTPPort:           rng.Uint32(),
+		SMTPUser:           randString(rng, 32),
+		SMTPFrom:           randString(rng, 64),
+		SMTPFromName:       randString(rng, 32),
+		MockEmail:          rng.Intn(2) == 1,
+		OTPLength:          rng.Uint32(),
+		OTPTTLMins:         rng.Uint32(),
+		GoogleClientID:     randString(rng, 64),
+		GoogleRedirectURL:  randString(rng, 128),
+		GitHubClientID:     randString(rng, 64),
+		GitHubRedirectURL:  randString(rng, 128),
+		TwitterClientID:    randString(rng, 64),
+		TwitterRedirectURL: randString(rng, 128),
 	}
 }
 
@@ -1195,11 +1196,6 @@ func randAPIKeyInfo(rng *rand.Rand) *gateway.APIKeyInfo {
 }
 
 func randModelInfo(rng *rand.Rand) *gateway.ModelInfoV2 {
-	keys := make([]string, rng.Intn(4))
-	for i := range keys {
-		keys[i] = randString(rng, 24)
-	}
-
 	return &gateway.ModelInfoV2{
 		Name:            randString(rng, 32),
 		Owner:           *randUniAddr(rng),
@@ -1213,7 +1209,6 @@ func randModelInfo(rng *rand.Rand) *gateway.ModelInfoV2 {
 		Meta:            randString(rng, 32),
 		ModelType:       uint16(rng.Intn(65536)),
 		URIS:            randString(rng, 128),
-		APIKeys:         keys,
 		IsActive:        rng.Intn(2) == 1,
 		CreatedAt:       rng.Uint64(),
 	}

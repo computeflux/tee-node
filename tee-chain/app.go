@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/cockroachdb/pebble"
-	dbstore "github.com/computeflux/tee-provider/pkg/types"
+	dbstore "github.com/computeflux/tee-provider/pkg/storage"
 )
 
 type AppState struct {
@@ -17,7 +17,7 @@ type AppState struct {
 	StateRoot []byte `json:"state_root,omitempty"`
 }
 
-// stateKey is the app-state DB key, defined in pkg/types so the block
+// stateKey is the app-state DB key, defined in pkg/storage so the block
 // transaction layer can reference it.
 var stateKey = dbstore.AppStateKey
 

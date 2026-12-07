@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/computeflux/tee-provider/pkg/model"
-	dbstore "github.com/computeflux/tee-provider/pkg/types"
-	"github.com/computeflux/tee-provider/pkg/types/teetypes"
+	dbstore "github.com/computeflux/tee-provider/pkg/storage"
+	"github.com/computeflux/tee-provider/pkg/teetypes"
 	"github.com/computeflux/tee-provider/tee-chain/runtime/store"
 )
 
@@ -156,6 +156,12 @@ func (r *Runtime) TakeEvents() []store.Event {
 // 返回:
 //   - bool: true 表示调用者是系统账户，false 表示不是系统账户
 func (r *Runtime) CallbySystem() bool {
+	// 可信节点
+	if r.caller.T == 0 {
+		return true
+	}
+
+	// 合约中的sudo账户
 	if r.sudo.T != r.caller.T {
 		return false
 	}
