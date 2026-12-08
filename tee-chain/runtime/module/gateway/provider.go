@@ -20,9 +20,6 @@ func isReservedProviderName(name string) bool {
 
 // ── Provider / Provider ───────────────────────────────────
 
-// MinProviderDeposit provider 最低质押金：deposit 必须大于该值才可注册。
-const MinProviderDeposit = 100_000_000
-
 func (g GatewayMutation) CreateProvider(
 	name, logoURL, description string,
 	region uint8, deposit uint64,
@@ -36,11 +33,6 @@ func (g GatewayMutation) CreateProvider(
 
 	if isReservedProviderName(name) {
 		return errors.New("provider name conflicts with route prefix")
-	}
-
-	// 最低质押校验：deposit 必须大于 MinProviderDeposit
-	if deposit <= MinProviderDeposit {
-		return fmt.Errorf("deposit must be greater than %d, got %d", MinProviderDeposit, deposit)
 	}
 
 	// 一人只能注册一个 provider

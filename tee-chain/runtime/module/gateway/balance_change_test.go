@@ -80,7 +80,7 @@ func TestGateway_BalanceChange_SettleUsage(t *testing.T) {
 
 	owner := rt.Caller
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
 
 	user := store.UniAddr{T: 1, V: []byte{0xAB}}
 	rt.System = true
@@ -124,7 +124,7 @@ func TestGateway_BalanceChange_Withdraw(t *testing.T) {
 	rt.Caller.T = 2
 	owner := rt.Caller
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
 
 	user := store.UniAddr{T: 1, V: []byte{0xAB}}
 	rt.System = true
@@ -162,7 +162,7 @@ func TestGateway_BalanceChange_WithdrawalCancelled(t *testing.T) {
 	rt.Caller.T = 2
 	owner := rt.Caller
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
 
 	user := store.UniAddr{T: 1, V: []byte{0xAB}}
 	rt.System = true
@@ -204,7 +204,7 @@ func TestGateway_BalanceChange_C2C(t *testing.T) {
 	rt.Caller.T = 2
 	owner := rt.Caller
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
 
 	user := store.UniAddr{T: 1, V: []byte{0xAB}}
 	rt.System = true

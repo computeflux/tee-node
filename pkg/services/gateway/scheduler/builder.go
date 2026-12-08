@@ -25,6 +25,15 @@ func ClientTypeName(pt uint16) string {
 	}
 }
 
+// upstreamModelName 返回发往上游的真实模型名：渠道模型名（UpstreamName）非空时用渠道名，
+// 否则回落用展示名（Name）。请求侧/路由 key 始终用 Name，这里只决定上游 body 的 model。
+func upstreamModelName(model *cgateway.ModelInfoV2) string {
+	if model.UpstreamName != "" {
+		return model.UpstreamName
+	}
+	return model.Name
+}
+
 // BuildEndpointsFromModelInfo 把单个 ModelInfoWithProvider 转成一组 Endpoint（每个加密 key 一个）。
 // modelID 是合约里的 uint64 model id，用于计费。keyIDs 是该模型在链上门限加密的
 // provider key id 列表（密文本身不落端点；明文由 providerkey.Resolver 按需解密）。
@@ -53,7 +62,7 @@ func BuildEndpointsFromModelInfo(modelID uint64, model *cgateway.ModelInfoV2, pr
 			Concurrency:        int(model.MaxConcurrency),
 			ModelID:            modelID,
 			ContractProviderID: model.ProviderID,
-			ModelName:          model.Name,
+			ModelName:          upstreamModelName(model),
 			ModelUrls:          urls,
 		}}
 	}
@@ -70,7 +79,7 @@ func BuildEndpointsFromModelInfo(modelID uint64, model *cgateway.ModelInfoV2, pr
 			Concurrency:        int(model.MaxConcurrency),
 			ModelID:            modelID,
 			ContractProviderID: model.ProviderID,
-			ModelName:          model.Name,
+			ModelName:          upstreamModelName(model),
 			ModelUrls:          urls,
 		})
 	}

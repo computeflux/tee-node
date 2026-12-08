@@ -448,6 +448,16 @@
               ],
               "type": 15
             }
+          },
+          {
+            "docs": [],
+            "label": "upstream_name",
+            "type": {
+              "displayName": [
+                "string"
+              ],
+              "type": 15
+            }
           }
         ],
         "default": false,
@@ -469,6 +479,16 @@
           {
             "docs": [],
             "label": "name",
+            "type": {
+              "displayName": [
+                "string"
+              ],
+              "type": 15
+            }
+          },
+          {
+            "docs": [],
+            "label": "upstream_name",
             "type": {
               "displayName": [
                 "string"
@@ -3309,6 +3329,10 @@
             "fields": [
               {
                 "name": "Name",
+                "type": 15
+              },
+              {
+                "name": "UpstreamName",
                 "type": 15
               },
               {

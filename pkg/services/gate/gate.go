@@ -47,18 +47,11 @@ func CheckMeasurement(measurement []byte, allowed []*chaintypes.CodeVersion) err
 // EnforceStartupGate 启动门禁主入口：读取自身 measurement + 主链允许列表，
 // 校验失败返回 error（调用方应 fatal 退出）。
 //
-// 跳过条件（全部满足才跳过，任一不满足即执行校验）：
-//   - GATE_SKIP=1 显式跳过（仅开发/测试；生产禁止）；
-//   - 非 EGO SGX 环境（SEV/TDX/NO-TEE 走各自 attestation 路径，不在本门禁范围）。
+// 跳过条件：非 EGO SGX 环境（SEV/TDX/NO-TEE 走各自 attestation 路径，不在本门禁范围）。
 //
 // 主链未连接 / GetCodeVersions 失败 → 拒绝启动（fail-closed：拿不到允许列表
 // 就无法确认自身可信，宁可不启动）。
 func EnforceStartupGate() error {
-	if util.GetEnv("GATE_SKIP", "") == "1" {
-		util.LogWithYellow("StartupGate", "SKIPPED via GATE_SKIP=1 (development only, forbidden in production)")
-		return nil
-	}
-
 	measurement, err := SelfMeasurement()
 	if err != nil {
 		if errors.Is(err, ErrNotEgoSgx) {

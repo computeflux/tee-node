@@ -12,6 +12,8 @@ type ChainInfo {
 extend type Query {
   chain_info: [ChainInfo!]!
   validators: [String!]!
+  """DKG 群公钥（32 字节 edwards25519 压缩点，hex 编码）。用于客户端门限加密 provider key（put_provider_key）。验证者集合固定时该值恒定。"""
+  dkg_pubkey: String!
   """区块详情（区块头 + 区块内交易列表），按高度或哈希查询"""
   block_detail(height: Int, hash: String): BlockDetail
   """交易详情（按交易哈希查询），含 From/To/状态/所在区块"""

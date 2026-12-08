@@ -90,7 +90,7 @@ func seedProviderCredits(t *testing.T, rt *testutil.MockRuntime, gw *gateway.Gat
 	require.NoError(t, gm.Recharge(merchant, 200_000_000, testChainID, 1))
 	rt.System = false
 	require.NoError(t, gm.CreateProvider(fmt.Sprintf("shop-%02x", merchant.V[0]), "", "", gateway.RegionAsiaEast, 200_000_000))
-	require.NoError(t, gm.RegisterModel("m", gateway.ModalityText, 128000, 1_000_000, 0, 0, gateway.OpenAI, "", 0, 0, false, ""))
+	require.NoError(t, gm.RegisterModel("m", "", gateway.ModalityText, 128000, 1_000_000, 0, 0, gateway.OpenAI, "", 0, 0, false, ""))
 
 	// 结算必须节点（T == 0）发起。
 	rt.Caller = store.UniAddr{T: 0}

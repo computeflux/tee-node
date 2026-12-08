@@ -176,15 +176,23 @@ EncryptedProviderKey {
 
 - `EncCmt`/`EncScrt` 是 ElGamal 门限加密（`pkg/proxy-reenc/mod.go`）的固有结构，**两个字段缺一不可**：`EncCmt` 用于重加密时的 NIZK 验证，`EncScrt` 是被加密的密文本体。`EncScrt` 是数组（`[][]byte`）因为 32B 明文要切成多段、每段嵌入一个椭圆曲线点（`Embed` 有长度限制），**不是多个独立密文**。
 - 加密：`EncryptSecret(suite, dkgPk, providerKey明文) → (EncCmt, EncScrt)`。**无 DEK、无 AEAD 中间层**——明文 key 直接作为 secret 门限加密。
-- 新增独立 store（新 struct + 新 `keyPfx`），不动 `ModelInfoV2` 大结构；旧明文字段弃用/移除（未上线，无需上游轮换）。
-- 存储结构改动遵循仓库「合约存储迁移」约定（版本号 +1 + 幂等迁移 + codec/ABI 重生成）。
+- `KeyID` 由客户端从明文派生：`blake2b-256(明文)` 前 8 字节小端 → u64（确定性：同一 key 重复注册 = 同 KeyID 覆盖写 = 幂等轮换；验证节点不从明文重算，哈希算法无需与链上逻辑对齐）。
+- 新增独立 store（新 struct + 新 `keyPfx`），不动 `ModelInfoV2` 大结构；`ModelInfoV2` 的 `APIKeys` 明文字段已移除（未上线、无存量数据，无需迁移，`NativeVersion` 不升）。旧 `add/update/delete_model_api_key_ref` 方法删除，由 `put_provider_key` / `delete_provider_key` / `delete_provider_keys_of_model` 取代。
+- **前端不再能列出 key**：`ModelInfoV2` 无 `APIKeys` 字段、链上只有门限密文（KeyID 为单向哈希），dapp 无法回显明文/密文列表；注册与编辑模型时由用户自行输入明文 key（编辑不填 = 不动存量 key）。
+- 存储结构改动遵循仓库「合约存储迁移」约定（版本号 +1 + 幂等迁移 + codec/ABI 重生成；本场景因未上线免迁移）。
 
 ### 5.3 加密 / 解密流程（两层）
 
 ```
-加密（客户端/运营服务）:
-  provider key 明文 → EncryptSecret(dkgPk, 明文) → (EncCmt, EncScrt) → 提交上链
-  （无 DEK/AEAD 中间层；密文由客户端生成，合约只搬运确定性字节，R1）
+加密（客户端，dapp / 运营服务）:
+  1. GQL `query { dkg_pubkey }` 拉取 DKG 群公钥（32B edwards25519 压缩点 hex；
+     tee-node resolver 读 DKG_PUB_KEY，验证者集合固定时恒定）
+  2. KeyID = blake2b-256(明文) 前 8 字节小端 → u64（明文派生、确定性）
+  3. EncryptSecret(dkgPk, 明文) → (EncCmt, EncScrt)   ← 无 DEK/AEAD 中间层
+  4. put_provider_key{ModelID, ProviderID, KeyID, EncCmt, EncScrt} 普通用户交易上链
+     （仅模型 Owner 可写；合约只搬运确定性字节，R1）
+  dapp 实现：src/shared/lib/providerKey.ts（门限加密）+ src/shared/api/providerKey.ts（编排）；
+  模型注册/编辑（useModelForm）与 dashboard 加 key（useModelsSection）均走此流程。
 
 解密（验证者 enclave 内，收到模型请求时）:
   1. 查 DEK LRU 缓存（§5.4）

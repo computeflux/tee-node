@@ -211,5 +211,5 @@ SUDO_MNEMONIC="$SUDO_MNEMONIC" "$TOOL_BIN" "${TOOL_ARGS[@]}"
 
 echo ""
 echo "Done. 交易执行状态可在以下方式查询："
-echo "  - GQL:  query { txStatus(hash: \"<tx-hash>\") }"
+echo "  - GQL:  query { tx_detail(hash: \"<tx-hash>\") { success code } }"
 echo "  - 日志: journalctl -u tee-node0 -f | grep -E 'RuntimeUpgrade|runtime_upgrade'"

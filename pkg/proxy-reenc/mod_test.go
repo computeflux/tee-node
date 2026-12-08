@@ -252,6 +252,64 @@ func TestRecover_ExactThreshold(t *testing.T) {
 	assert.Equal(t, scrt, scrtHat)
 }
 
+// TestRecover_DuplicateIndicesFail 复现 P2P 自环回导致的份额重复问题（生产 bug 回归）：
+// bft-bridge doSend 中 To 命中本机时会本地 Receive，发起节点既把自签份额直接纳入，
+// 又会经 P2P 收到自己对自己广播请求的应答——同一索引 I 出现多份（V 确定性相同，
+// 仅 Challenge/Proof 因随机 ri 不同）。
+// Kyber RecoverCommit（xyCommit）按 I 建 map 去重：若收集侧只数总条数凑门限 t，
+// 重复份额会让循环提前退出，唯一索引不足 → "not enough good public shares"。
+// 修复：收集侧按 I 去重（providerkey / authseed 收集循环的 seen map）。
+func TestRecover_DuplicateIndicesFail(t *testing.T) {
+	suite, priPoly, pubPoly, dkgCommit, clientPriv, _, clientPubKey := setupReencTest(t)
+
+	scrt := []byte("dup-index-regression")
+	encCmt, encScrt := EncryptSecret(suite, dkgCommit, scrt)
+	secretStore := makeSecretStore(t, encCmt)
+
+	// 节点 0 因自环回产生两份应答（同索引 I=0；V = ski*(xG+rG) 确定性相同，
+	// 随机 ri 只进 Challenge/Proof → 两份应答仅挑战/证明不同）。
+	dks0 := makeDistKeyShare(t, suite, 0, priPoly, pubPoly)
+	reply0a, err := Reencrypt(dks0, secretStore, *clientPubKey)
+	require.NoError(t, err)
+	reply0b, err := Reencrypt(dks0, secretStore, *clientPubKey)
+	require.NoError(t, err)
+	assert.Equal(t, reply0a.Share.I, reply0b.Share.I, "同一节点应答索引相同")
+	assert.NotEqual(t, reply0a.Proof, reply0b.Proof, "随机 ri 不同，证明应不同")
+
+	// 节点 1、2 各一份应答（n=3，t = n - (n-1)/3 = 3，与生产一致）。
+	var pubShares []*share.PubShare
+	pubShares = append(pubShares, &reply0a.Share, &reply0b.Share)
+	for idx := uint32(1); idx < 3; idx++ {
+		dks := makeDistKeyShare(t, suite, idx, priPoly, pubPoly)
+		reply, err := Reencrypt(dks, secretStore, *clientPubKey)
+		require.NoError(t, err)
+		pubShares = append(pubShares, &reply.Share)
+	}
+
+	// 旧逻辑：凑满 t=3 条就退出（前 3 条 {0a, 0b, 1}），唯一索引只有 2 → Recover 失败。
+	_, err = Recover(suite, pubShares[:3], 3, 3)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not enough good public shares")
+
+	// 修复后：按 I 去重 → {0a, 1, 2} 三份唯一份额 → Recover + DecryptSecret 成功。
+	seen := map[uint32]bool{}
+	var deduped []*share.PubShare
+	for _, s := range pubShares {
+		if seen[s.I] {
+			continue
+		}
+		seen[s.I] = true
+		deduped = append(deduped, s)
+	}
+	require.Len(t, deduped, 3)
+
+	xncCmt, err := Recover(suite, deduped, 3, 3)
+	require.NoError(t, err)
+	scrtHat, err := DecryptSecret(suite, encScrt, dkgCommit, xncCmt, clientPriv)
+	require.NoError(t, err)
+	assert.Equal(t, scrt, scrtHat)
+}
+
 // ── EncryptSecret / DecryptSecret ──────────────────────────
 
 func TestEncryptDecryptSecret_Empty(t *testing.T) {

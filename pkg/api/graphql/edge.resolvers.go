@@ -61,6 +61,7 @@ func (r *queryResolver) EdgeModels(ctx context.Context) ([]*model.ModelInfo, err
 		if m.ModelType == gateway.EdgeRoute {
 			result = append(result, &model.ModelInfo{
 				Name:            m.Name,
+				UpstreamName:    m.UpstreamName,
 				ProviderID:      int(m.ProviderID),
 				ModelType:       int(m.ModelType),
 				ModelID:         "",
@@ -147,6 +148,7 @@ func (r *queryResolver) Models(ctx context.Context, keyword *string, minContext 
 				ID: int(item.ID),
 				Model: &model.ModelInfo{
 					Name:            m.Name,
+					UpstreamName:    m.UpstreamName,
 					ProviderID:      int(m.ProviderID),
 					ModelType:       int(m.ModelType),
 					ModelID:         "",

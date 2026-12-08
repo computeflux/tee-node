@@ -14,6 +14,7 @@ import (
 // 加密（见 pkg/services/providerkey），再由 PutProviderKey 以密文形式写入独立 store。
 func (g GatewayMutation) RegisterModel(
 	name string,
+	upstreamName string,
 	inputModalities uint8,
 	contextLength uint64,
 	inPrice, cachedPrice, outPrice uint64,
@@ -48,6 +49,7 @@ func (g GatewayMutation) RegisterModel(
 
 	id, err := g.modelsV2.Insert(txn, ModelInfoV2{
 		Name:            name,
+		UpstreamName:    upstreamName,
 		Owner:           owner,
 		ProviderID:      *provID,
 		IsActive:        true,
@@ -85,6 +87,7 @@ func (g GatewayMutation) UpdateModel(
 	balance uint64,
 	thinking bool,
 	meta string,
+	upstreamName string,
 ) error {
 	cur, err := g.modelsV2.Get(g.api.GetTxn(), ID)
 	if err != nil || cur == nil {
@@ -102,6 +105,7 @@ func (g GatewayMutation) UpdateModel(
 		m.Balance = balance
 		m.Thinking = thinking
 		m.Meta = meta
+		m.UpstreamName = upstreamName
 	}); err != nil {
 		return err
 	}

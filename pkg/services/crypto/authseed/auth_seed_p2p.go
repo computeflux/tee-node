@@ -176,9 +176,9 @@ func ReencryptAuthSeedViaP2P(chain *teechain.TeeChain, sealed *cauth.AuthSeedSto
 		SelfReply:  selfReplyToProto(req.SelfReply),
 	}
 
-	// 初始化等待 channel（容量 = 验证者数），广播请求给全体。
+	// 初始化等待 channel（容量 = 验证者数 + 1：P2P 自环回可能多收一份自己的应答），广播请求给全体。
 	authSeedRespsMu.Lock()
-	authSeedResps[reqID] = make(chan *model.ReencryptAuthSeedRespMsg, len(validators))
+	authSeedResps[reqID] = make(chan *model.ReencryptAuthSeedRespMsg, len(validators)+1)
 	authSeedRespsMu.Unlock()
 	defer cleanupAuthSeedRespChannel(reqID)
 
@@ -193,13 +193,20 @@ func ReencryptAuthSeedViaP2P(chain *teechain.TeeChain, sealed *cauth.AuthSeedSto
 		return nil, false, fmt.Errorf("broadcast auth seed req: %w", err)
 	}
 
-	// 汇聚 ≥ t 份（含自签那一份）。损坏/未通过校验的份额跳过（临时态）。
+	// 汇聚 ≥ t 份**唯一**份额（含自签那一份）。损坏/未通过校验的份额跳过（临时态）。
+	//
+	// 必须按份额索引 I 去重：Kyber RecoverCommit（xyCommit）按 I 建 map 去重，而 P2P
+	// 自环回（bft-bridge doSend 中 To 命中本机时本地 Receive）会让同一节点应答出现
+	// 多次；若只数 len(replies)，重复份额会提前凑满 t 导致退出，唯一索引不足 →
+	// "not enough good public shares to reconstruct secret commitment"。
 	deadline := time.After(AuthSeedReencryptTimeout)
 	replies := make([]*reencReplyBytes, 0, len(validators))
+	seen := make(map[uint32]bool, len(validators))
 
 	// 先把本节点自签份额纳入（已通过 Reencrypt 生成，作为第一份）。
 	if req.SelfReply != nil {
 		replies = append(replies, req.SelfReply)
+		seen[req.SelfReply.I] = true
 	}
 
 	for len(replies) < t {
@@ -226,6 +233,11 @@ func ReencryptAuthSeedViaP2P(chain *teechain.TeeChain, sealed *cauth.AuthSeedSto
 				util.LogWithYellow("ReencryptAuthSeedViaP2P", "reply verify failed:", verr)
 				continue
 			}
+			// 去重：同一索引可能因 P2P 自环回 / 网络重传收到多份，只有唯一索引计入门限。
+			if seen[rb.I] {
+				continue
+			}
+			seen[rb.I] = true
 			replies = append(replies, rb)
 		case <-deadline:
 			util.LogError("ReencryptAuthSeedViaP2P", "timeout collecting auth seed shares:", len(replies), "/", t)

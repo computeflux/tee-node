@@ -270,58 +270,62 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 		}
 		return m.RegisterAPIKey(keyHash, prefix, rateLimit)
 	case [4]byte{0x32, 0x25, 0x3e, 0x95}:
-		if err := store.RequireArgLen(args, 12, "register_model"); err != nil {
+		if err := store.RequireArgLen(args, 13, "register_model"); err != nil {
 			return err
 		}
 		name, err := store.DecodeScaleArgBytes[string](args[0])
 		if err != nil {
 			return fmt.Errorf("register_model: name: %w", err)
 		}
-		inputModalities, err := store.DecodeScaleArgBytes[uint8](args[1])
+		upstreamName, err := store.DecodeScaleArgBytes[string](args[1])
+		if err != nil {
+			return fmt.Errorf("register_model: upstreamName: %w", err)
+		}
+		inputModalities, err := store.DecodeScaleArgBytes[uint8](args[2])
 		if err != nil {
 			return fmt.Errorf("register_model: inputModalities: %w", err)
 		}
-		contextLength, err := store.DecodeScaleArgBytes[uint64](args[2])
+		contextLength, err := store.DecodeScaleArgBytes[uint64](args[3])
 		if err != nil {
 			return fmt.Errorf("register_model: contextLength: %w", err)
 		}
-		inPrice, err := store.DecodeScaleArgBytes[uint64](args[3])
+		inPrice, err := store.DecodeScaleArgBytes[uint64](args[4])
 		if err != nil {
 			return fmt.Errorf("register_model: inPrice: %w", err)
 		}
-		cachedPrice, err := store.DecodeScaleArgBytes[uint64](args[4])
+		cachedPrice, err := store.DecodeScaleArgBytes[uint64](args[5])
 		if err != nil {
 			return fmt.Errorf("register_model: cachedPrice: %w", err)
 		}
-		outPrice, err := store.DecodeScaleArgBytes[uint64](args[5])
+		outPrice, err := store.DecodeScaleArgBytes[uint64](args[6])
 		if err != nil {
 			return fmt.Errorf("register_model: outPrice: %w", err)
 		}
-		providerType, err := store.DecodeScaleArgBytes[uint16](args[6])
+		providerType, err := store.DecodeScaleArgBytes[uint16](args[7])
 		if err != nil {
 			return fmt.Errorf("register_model: providerType: %w", err)
 		}
-		uri, err := store.DecodeScaleArgBytes[string](args[7])
+		uri, err := store.DecodeScaleArgBytes[string](args[8])
 		if err != nil {
 			return fmt.Errorf("register_model: uri: %w", err)
 		}
-		maxConcurrency, err := store.DecodeScaleArgBytes[uint32](args[8])
+		maxConcurrency, err := store.DecodeScaleArgBytes[uint32](args[9])
 		if err != nil {
 			return fmt.Errorf("register_model: maxConcurrency: %w", err)
 		}
-		balance, err := store.DecodeScaleArgBytes[uint64](args[9])
+		balance, err := store.DecodeScaleArgBytes[uint64](args[10])
 		if err != nil {
 			return fmt.Errorf("register_model: balance: %w", err)
 		}
-		thinking, err := store.DecodeScaleArgBytes[bool](args[10])
+		thinking, err := store.DecodeScaleArgBytes[bool](args[11])
 		if err != nil {
 			return fmt.Errorf("register_model: thinking: %w", err)
 		}
-		meta, err := store.DecodeScaleArgBytes[string](args[11])
+		meta, err := store.DecodeScaleArgBytes[string](args[12])
 		if err != nil {
 			return fmt.Errorf("register_model: meta: %w", err)
 		}
-		return m.RegisterModel(name, inputModalities, contextLength, inPrice, cachedPrice, outPrice, providerType, uri, maxConcurrency, balance, thinking, meta)
+		return m.RegisterModel(name, upstreamName, inputModalities, contextLength, inPrice, cachedPrice, outPrice, providerType, uri, maxConcurrency, balance, thinking, meta)
 	case [4]byte{0x46, 0x7f, 0x5d, 0xb4}:
 		if err := store.RequireArgLen(args, 2, "report_model"); err != nil {
 			return err
@@ -414,7 +418,7 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 		}
 		return m.UpdateAPIKey(keyHash, rateLimit)
 	case [4]byte{0x1e, 0x9a, 0x0f, 0x5e}:
-		if err := store.RequireArgLen(args, 12, "update_model"); err != nil {
+		if err := store.RequireArgLen(args, 13, "update_model"); err != nil {
 			return err
 		}
 		ID, err := store.DecodeScaleArgBytes[uint64](args[0])
@@ -465,7 +469,11 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 		if err != nil {
 			return fmt.Errorf("update_model: meta: %w", err)
 		}
-		return m.UpdateModel(ID, inputModalities, contextLength, inPrice, cachedPrice, outPrice, providerType, uri, maxConcurrency, balance, thinking, meta)
+		upstreamName, err := store.DecodeScaleArgBytes[string](args[12])
+		if err != nil {
+			return fmt.Errorf("update_model: upstreamName: %w", err)
+		}
+		return m.UpdateModel(ID, inputModalities, contextLength, inPrice, cachedPrice, outPrice, providerType, uri, maxConcurrency, balance, thinking, meta, upstreamName)
 	case [4]byte{0xd3, 0x19, 0x46, 0x45}:
 		if err := store.RequireArgLen(args, 3, "update_model_limits"); err != nil {
 			return err

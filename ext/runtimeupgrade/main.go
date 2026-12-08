@@ -52,7 +52,7 @@ func main() {
 	versionSrc := flag.String("version-src", envOr("NATIVE_VERSION_SRC", "tee-chain/runtime/module/call.go"), "path containing const NativeVersion")
 	gqlURL := flag.String("gql", envOr("TEE_NODE_GQL", "https://xiaobai.asyou.me:30118"), "GraphQL base URL")
 	mnemonic := flag.String("mnemonic", os.Getenv("SUDO_MNEMONIC"), "BIP39 mnemonic")
-	wait := flag.Bool("wait", true, "poll txStatus")
+	wait := flag.Bool("wait", true, "poll tx_detail until committed")
 	flag.Parse()
 
 	if *mnemonic == "" {
@@ -134,9 +134,9 @@ func main() {
 	fmt.Printf("tx hash:  %s\n", txHash)
 
 	if *wait {
-		fmt.Println("polling txStatus ...")
+		fmt.Println("polling tx_detail ...")
 		if err := waitTxStatus(gql, txHash, pollingTimeout); err != nil {
-			die("txStatus: %v", err)
+			die("tx_detail: %v", err)
 		}
 	}
 }
@@ -270,30 +270,35 @@ func gqlContractCall(url, caller string, t, n int, contract, method string, args
 	return out.ContractCall, err
 }
 
+// waitTxStatus 轮询 tx_detail 直到交易落块并出结果。
+// 链上 schema 用 tx_detail（TxDetail.success/code）；「tx not found」表示尚未打包，继续等待。
 func waitTxStatus(url, hash string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		var out struct{ TxStatus string }
-		if err := gqlPost(url, `query($h:String!){ txStatus(hash:$h) }`, map[string]any{"h": hash}, &out); err != nil {
+		var out struct {
+			TxDetail *struct {
+				Success bool `json:"success"`
+				Code    int  `json:"code"`
+			} `json:"tx_detail"`
+		}
+		err := gqlPost(url, `query($h:String!){ tx_detail(hash:$h){ success code } }`, map[string]any{"h": hash}, &out)
+		if err != nil {
+			// 交易尚未上链 → 继续轮询；其它错误直接返回
+			if strings.Contains(err.Error(), "tx not found") {
+				time.Sleep(2 * time.Second)
+				continue
+			}
 			return err
 		}
-		switch out.TxStatus {
-		case "SUCCESS", "COMMITTED", "OK", "FINALIZED", "DONE":
-			fmt.Printf("ok: %s\n", out.TxStatus)
-			return nil
-		case "FAILED", "REVERTED", "ERROR":
-			return fmt.Errorf("tx failed: %s", out.TxStatus)
-		case "PENDING", "PROCESSING", "QUEUED", "":
-			fmt.Print(".")
+		if out.TxDetail == nil {
 			time.Sleep(2 * time.Second)
-		default:
-			if !strings.Contains(strings.ToUpper(out.TxStatus), "PEND") {
-				fmt.Printf("ok: %s\n", out.TxStatus)
-				return nil
-			}
-			fmt.Print(".")
-			time.Sleep(2 * time.Second)
+			continue
 		}
+		if out.TxDetail.Success {
+			fmt.Println("ok: committed")
+			return nil
+		}
+		return fmt.Errorf("tx failed: success=false code=%d", out.TxDetail.Code)
 	}
 	return fmt.Errorf("timeout")
 }

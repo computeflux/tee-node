@@ -86,7 +86,7 @@ SMTP 密码、OAuth client secret 等按 epoch 锚点模式加密（复用 Phase
 A5 版本门禁、B SealWithUniqueKey 绑定优先；C/D/E 按规划推进。
 
 > **进度（2026-12-05）**：
-> - ✅ A5 启动版本门禁：`pkg/services/gate/`（`EnforceStartupGate`：读自身 measurement + 主链 `GetCodeVersions` 允许列表校验，fail-closed；非 EGO SGX 环境跳过；`GATE_SKIP=1` 仅开发可跳）+ `main.go` 接入（ConnectMainChain 后、LoadChains 前，失败 os.Exit）。单测过。
+> - ✅ A5 启动版本门禁：`pkg/services/gate/`（`EnforceStartupGate`：读自身 measurement + 主链 `GetCodeVersions` 允许列表校验，fail-closed；非 EGO SGX 环境跳过）+ `main.go` 接入（ConnectMainChain 后、LoadChains 前，失败 os.Exit）。单测过。
 > - ✅ B Seal 绑定：**评估后暂缓**——保留 product-key seal（保升级连续性，升级不需治理性重新解密），measurement 绑定由 A5 门禁在准入层把关；切换 SealWithUniqueKey 只需改 `EcryptoSealer` 实现（seal 策略密封时决定，见该文件注释）。决策记录在 encryption-design.md §7 表。
 > - ⛔ C 最小 Key Enclave / D 门限签名 / E 轮换+envelope：**明确不做**（超出本轮加密存储改造范围，不启动）。
 

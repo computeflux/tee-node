@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -274,6 +276,95 @@ func TestResolver_StaleAADTriggersRedecrypt(t *testing.T) {
 	got, err := r.Resolve(context.Background(), 42, aadNew, []byte("ct"))
 	require.NoError(t, err)
 	assert.Equal(t, plaintext, got)
+}
+
+// TestResolver_ConcurrentSameKeySingleflight 验证同 keyID 并发 miss 被 singleflight
+// 合并为一次门限解密（防冷缓存 stampede），且每个调用方都拿到正确明文——
+// 等待者从 LRU AEAD 解出各自新明文，不受 leader zeroize 共享明文影响。
+func TestResolver_ConcurrentSameKeySingleflight(t *testing.T) {
+	dek := make(DEK, DEKSize)
+	dek[7] = 0xab
+	aad := BuildAAD(84532, 1, 2, 42)
+	plaintext := []byte("sk-live-concurrent-secret")
+
+	cache := NewCipherCache(100, 0, nil)
+	var decryptCalls atomic.Int32
+	release := make(chan struct{})
+	r := NewResolver(dek, cache, func(ctx context.Context, keyID uint64, ct []byte) ([]byte, error) {
+		decryptCalls.Add(1)
+		<-release // 阻塞制造并发 miss 窗口：后续 goroutine 都 pile 到同一 flight
+		return append([]byte(nil), plaintext...), nil
+	})
+
+	const n = 16
+	var wg sync.WaitGroup
+	results := make([][]byte, n)
+	err := make([]error, n)
+	started := make(chan struct{}, n)
+	for i := range n {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			started <- struct{}{} // 确保该 goroutine 已进入 Resolve 后才放行 release
+			results[i], err[i] = r.Resolve(context.Background(), 42, aad, nil)
+		}(i)
+	}
+	for range n {
+		<-started
+	}
+	close(release)
+	wg.Wait()
+
+	// 即使有 goroutine 在 leader 完成后才到达（缓存已命中 / flight 内双重检查），
+	// 门限解密也只发生一次。
+	assert.Equal(t, int32(1), decryptCalls.Load(), "同 keyID 并发 miss 应合并为一次门限解密")
+	for i := range n {
+		require.NoError(t, err[i])
+		assert.Equal(t, plaintext, results[i], "每个调用方都应拿到正确明文（等待者经缓存 AEAD 解密）")
+	}
+}
+
+// TestResolver_ConcurrentSameKeyErrorShared 验证 leader 门限解密失败时，
+// 合并的等待者共享同一错误（临时态由调用方各自重试），不各自再打一轮 P2P。
+func TestResolver_ConcurrentSameKeyErrorShared(t *testing.T) {
+	dek := make(DEK, DEKSize)
+	aad := BuildAAD(84532, 1, 2, 42)
+
+	cache := NewCipherCache(100, 0, nil)
+	var decryptCalls atomic.Int32
+	release := make(chan struct{})
+	r := NewResolver(dek, cache, func(ctx context.Context, keyID uint64, ct []byte) ([]byte, error) {
+		decryptCalls.Add(1)
+		<-release
+		return nil, errors.New("insufficient shares")
+	})
+
+	const n = 8
+	var wg sync.WaitGroup
+	err := make([]error, n)
+	started := make(chan struct{}, n)
+	for i := range n {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			started <- struct{}{}
+			_, err[i] = r.Resolve(context.Background(), 42, aad, nil)
+		}(i)
+	}
+	for range n {
+		<-started
+	}
+	// 给已启动的 goroutine 一点时间进入 flight（它们只是几次函数调用，µs 级），
+	// 再放行 leader 失败，确保所有等待者都合并到同一 flight。
+	time.Sleep(100 * time.Millisecond)
+	close(release)
+	wg.Wait()
+
+	assert.Equal(t, int32(1), decryptCalls.Load(), "失败也应只发生一次门限解密")
+	for i := range n {
+		require.Error(t, err[i])
+		assert.ErrorContains(t, err[i], "insufficient shares")
+	}
 }
 
 func TestLoadOrCreateDEK_GenerateThenLoad(t *testing.T) {

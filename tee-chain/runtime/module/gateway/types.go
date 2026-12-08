@@ -70,6 +70,7 @@ type ModelRouteWithID struct {
 // scale-codec-gen:generate
 type ModelInfoV2 struct {
 	Name            string        `json:"name" idx:"exact"`
+	UpstreamName    string        `json:"upstreamName"` // 渠道模型名（发往上游的真实 model name）；空 = 回落用 Name
 	Owner           store.UniAddr `json:"owner"`
 	ProviderID      uint64        `json:"providerId" idx:"exact"`
 	InputModalities uint8         `json:"inputModalities" idx:"exact"`

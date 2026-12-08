@@ -201,6 +201,7 @@ type ComplexityRoot struct {
 		OutPrice        func(childComplexity int) int
 		ProviderID      func(childComplexity int) int
 		Thinking        func(childComplexity int) int
+		UpstreamName    func(childComplexity int) int
 		Urls            func(childComplexity int) int
 	}
 
@@ -273,6 +274,7 @@ type ComplexityRoot struct {
 		CheckSession           func(childComplexity int, token string) int
 		ContractDryRun         func(childComplexity int, caller string, callerType int, contract string, mut bool, method string, args []string) int
 		ContractNonce          func(childComplexity int, caller string, callerType int) int
+		DkgPubkey              func(childComplexity int) int
 		EdgeModelRunningStatus func(childComplexity int, providerID int, modelNames []string) int
 		EdgeModels             func(childComplexity int) int
 		Erc20List              func(childComplexity int, chainID int) int
@@ -398,6 +400,7 @@ type QueryResolver interface {
 	CheckSession(ctx context.Context, token string) (*AuthResponse, error)
 	ChainInfo(ctx context.Context) ([]*model.ChainInfo, error)
 	Validators(ctx context.Context) ([]string, error)
+	DkgPubkey(ctx context.Context) (string, error)
 	BlockDetail(ctx context.Context, height *int, hash *string) (*model.BlockDetail, error)
 	TxDetail(ctx context.Context, hash string) (*model.TxDetail, error)
 	ChainOverview(ctx context.Context, blockLimit *int, txLimit *int) (*model.ChainOverview, error)
@@ -1158,6 +1161,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.ModelInfo.Thinking(childComplexity), true
 
+	case "ModelInfo.upstreamName":
+		if e.complexity.ModelInfo.UpstreamName == nil {
+			break
+		}
+
+		return e.complexity.ModelInfo.UpstreamName(childComplexity), true
+
 	case "ModelInfo.urls":
 		if e.complexity.ModelInfo.Urls == nil {
 			break
@@ -1665,6 +1675,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Query.ContractNonce(childComplexity, args["caller"].(string), args["callerType"].(int)), true
+
+	case "Query.dkg_pubkey":
+		if e.complexity.Query.DkgPubkey == nil {
+			break
+		}
+
+		return e.complexity.Query.DkgPubkey(childComplexity), true
 
 	case "Query.edge_model_running_status":
 		if e.complexity.Query.EdgeModelRunningStatus == nil {
@@ -8700,6 +8717,50 @@ func (ec *executionContext) fieldContext_ModelInfo_name(_ context.Context, field
 	return fc, nil
 }
 
+func (ec *executionContext) _ModelInfo_upstreamName(ctx context.Context, field graphql.CollectedField, obj *model.ModelInfo) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_ModelInfo_upstreamName(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.UpstreamName, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_ModelInfo_upstreamName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ModelInfo",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _ModelInfo_providerId(ctx context.Context, field graphql.CollectedField, obj *model.ModelInfo) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_ModelInfo_providerId(ctx, field)
 	if err != nil {
@@ -9310,6 +9371,8 @@ func (ec *executionContext) fieldContext_ModelInfoWithProvider_model(_ context.C
 			switch field.Name {
 			case "name":
 				return ec.fieldContext_ModelInfo_name(ctx, field)
+			case "upstreamName":
+				return ec.fieldContext_ModelInfo_upstreamName(ctx, field)
 			case "providerId":
 				return ec.fieldContext_ModelInfo_providerId(ctx, field)
 			case "modelType":
@@ -12172,6 +12235,50 @@ func (ec *executionContext) fieldContext_Query_validators(_ context.Context, fie
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_dkg_pubkey(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Query_dkg_pubkey(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Query().DkgPubkey(rctx)
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Query_dkg_pubkey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_block_detail(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Query_block_detail(ctx, field)
 	if err != nil {
@@ -12573,6 +12680,8 @@ func (ec *executionContext) fieldContext_Query_edge_models(_ context.Context, fi
 			switch field.Name {
 			case "name":
 				return ec.fieldContext_ModelInfo_name(ctx, field)
+			case "upstreamName":
+				return ec.fieldContext_ModelInfo_upstreamName(ctx, field)
 			case "providerId":
 				return ec.fieldContext_ModelInfo_providerId(ctx, field)
 			case "modelType":
@@ -18576,6 +18685,11 @@ func (ec *executionContext) _ModelInfo(ctx context.Context, sel ast.SelectionSet
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "upstreamName":
+			out.Values[i] = ec._ModelInfo_upstreamName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "providerId":
 			out.Values[i] = ec._ModelInfo_providerId(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -19281,6 +19395,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_validators(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "dkg_pubkey":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_dkg_pubkey(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}

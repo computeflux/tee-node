@@ -1,5 +1,6 @@
 type ModelInfo {
   name: String!
+  upstreamName: String!
   providerId: Int!
   modelType: Int!
   urls: String!

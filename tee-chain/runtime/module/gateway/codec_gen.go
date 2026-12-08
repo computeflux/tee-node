@@ -277,6 +277,8 @@ func (v *ModelInfoV2) Encode() ([]byte, error) {
 	var buf []byte
 	buf = store.EncodeCompact(buf, uint64(len(v.Name)))
 	buf = append(buf, v.Name...)
+	buf = store.EncodeCompact(buf, uint64(len(v.UpstreamName)))
+	buf = append(buf, v.UpstreamName...)
 	buf = binary.LittleEndian.AppendUint32(buf, v.Owner.T)
 	buf = store.EncodeCompact(buf, uint64(len(v.Owner.V)))
 	buf = append(buf, v.Owner.V...)
@@ -321,6 +323,15 @@ func (v *ModelInfoV2) Decode(data []byte) (int, error) {
 			return 0, fmt.Errorf("EOF reading Name")
 		}
 		v.Name = string(data[off : off+int(n)])
+		off += int(n)
+	}
+	{
+		n, sz := store.DecodeCompact(data[off:])
+		off += sz
+		if off+int(n) > len(data) {
+			return 0, fmt.Errorf("EOF reading UpstreamName")
+		}
+		v.UpstreamName = string(data[off : off+int(n)])
 		off += int(n)
 	}
 	if off+4 > len(data) {

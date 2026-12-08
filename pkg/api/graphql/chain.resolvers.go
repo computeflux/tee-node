@@ -72,6 +72,26 @@ func (r *queryResolver) Validators(ctx context.Context) ([]string, error) {
 	return list, nil
 }
 
+// DkgPubkey is the resolver for the dkg_pubkey field.
+//
+// 返回 DKG 群公钥（32 字节 edwards25519 压缩点，hex 编码），供客户端门限加密
+// provider key（put_provider_key）使用。验证者集合固定时该值恒定（见
+// docs/encryption-design.md §5.1）。
+func (r *queryResolver) DkgPubkey(ctx context.Context) (string, error) {
+	if r.TeeChain == nil {
+		return "", gqlerror.Errorf("chain not ready")
+	}
+	dkg := r.TeeChain.GetDKG()
+	if dkg == nil {
+		return "", gqlerror.Errorf("DKG not ready")
+	}
+	pub := dkg.SystemPubKey()
+	if pub == nil {
+		return "", gqlerror.Errorf("DKG public key not available")
+	}
+	return hex.EncodeToString(pub.Byte()), nil
+}
+
 // BlockDetail is the resolver for the block_detail field.
 //
 // 从本节点内置的 CometBFT BlockStore 读取区块（区块头 + 区块内交易列表）。
