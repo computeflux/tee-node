@@ -112,7 +112,7 @@ func HandleRelay(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// session 亲和:同一会话+模型优先复用上次端点(命中上游 KV cache)。
-	// 优先级:请求体里的 session_id > 按入口协议解析首条消息哈希 > token.Owner。
+	// 优先级:请求体里的 session_id > 按入口协议解析首条 user 消息哈希 > token.Owner。
 	sid := extractSessionID(bodyBytes, inbound)
 	sessionID := token.Owner
 	if sid != "" {
@@ -474,10 +474,11 @@ func upstreamSessionID(owner, sid string) string {
 
 // extractSessionID 按入口协议解析请求体,提取会话 ID。
 // 约定:客户端统一传 session_id(唯一标准字段,不猜别名);
-// 没传就用首条消息哈希(同一对话稳定)。
-//   - openai:    messages[0].content
-//   - anthropic: messages[0].content(string 或 blocks[].text)
-//   - gemini:    contents[0].parts[].text
+// 没传就用首条 user 消息哈希:同一对话内稳定,且能区分不同对话——
+// system prompt 在同一编辑器(如 Zed)的不同对话间通常逐字节相同,
+// 直接哈希首条消息会让所有对话塌缩成同一个 session,必须跳过。
+//   - openai/anthropic: messages 中第一条 role 非 system/developer 的消息(string 或 blocks[].text)
+//   - gemini:           contents[0].parts[].text(system prompt 在独立的 systemInstruction 字段)
 func extractSessionID(body []byte, p protocol.Protocol) string {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(body, &raw); err != nil {
@@ -506,19 +507,12 @@ func extractSessionID(body []byte, p protocol.Protocol) string {
 		}
 	}
 
-	// 2. 按入口协议解析首条消息
+	// 2. 按入口协议解析首条 user 消息(跳过 system/developer 系统提示词,
+	// 避免同一编辑器的不同对话因 system prompt 相同而塌缩成同一个 session)
 	var firstMsg string
 	switch p {
-	case protocol.ProtocolAnthropic:
-		if msgs, ok := raw["messages"]; ok {
-			var arr []struct {
-				Content any `json:"content"`
-			}
-			if json.Unmarshal(msgs, &arr) == nil && len(arr) > 0 {
-				firstMsg = messageContentText(arr[0].Content)
-			}
-		}
 	case protocol.ProtocolGemini:
+		// Gemini 的 system prompt 在独立的 systemInstruction 字段,contents[0] 已是首轮对话
 		if contents, ok := raw["contents"]; ok {
 			var arr []struct {
 				Parts []struct {
@@ -531,13 +525,20 @@ func extractSessionID(body []byte, p protocol.Protocol) string {
 				}
 			}
 		}
-	default: // openai
+	default: // openai / anthropic
 		if msgs, ok := raw["messages"]; ok {
 			var arr []struct {
-				Content any `json:"content"`
+				Role    string `json:"role"`
+				Content any    `json:"content"`
 			}
-			if json.Unmarshal(msgs, &arr) == nil && len(arr) > 0 {
-				firstMsg = messageContentText(arr[0].Content)
+			if json.Unmarshal(msgs, &arr) == nil {
+				for _, m := range arr {
+					if r := strings.ToLower(m.Role); r == "system" || r == "developer" {
+						continue
+					}
+					firstMsg = messageContentText(m.Content)
+					break
+				}
 			}
 		}
 	}
