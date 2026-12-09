@@ -605,7 +605,8 @@ func HandleListModels(w http.ResponseWriter, r *http.Request) {
 }
 
 // normalizeReasoningEffort 归一化 reasoning_effort 字段，适配不同上游的枚举值差异。
-// Zed 发 "none"/"minimal"，不同上游要求的值不同。
+// 原因：Zed 编辑器发送 "none"/"minimal"，但部分上游（如 DeepSeek）不接受这些值，
+// 要求 "off"/"low"。此处做映射避免 400 错误。
 func normalizeReasoningEffort(body []byte, modelName string) []byte {
 	var m map[string]any
 	if err := json.Unmarshal(body, &m); err != nil {
