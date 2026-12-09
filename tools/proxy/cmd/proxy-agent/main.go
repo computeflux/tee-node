@@ -1,5 +1,6 @@
-// proxy-agent 节点 sidecar：外拨 proxy-server（mTLS），把隧道连接盲转到
-// 本机 tee-node。对 tee-node 零改动、零入站端口。设计文档：../../design.md
+// proxy-agent 节点 sidecar：外拨 proxy-server（mTLS），把隧道里的 L7 请求
+// 经连接池回源到本机 tee-node（明文 HTTP）。对 tee-node 零改动、零入站端口。
+// 设计文档：../../design.md
 //
 // 配置全部走 NP_* 环境变量（与 tee-node 风格一致），见 configs/agent.env.example。
 package main
@@ -9,7 +10,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -23,16 +23,15 @@ func main() {
 	}))
 
 	cfg := proxyagent.Config{
-		ServerURLs:         splitCSV(envStr("NP_SERVER_URLS", "")),
-		NodeID:             envStr("NP_NODE_ID", ""),
-		LocalTarget:        envStr("NP_LOCAL_TARGET", ""),
-		CertFile:           envStr("NP_CERT", ""),
-		KeyFile:            envStr("NP_KEY", ""),
-		CAFile:             envStr("NP_CA", ""),
-		Version:            envStr("NP_VERSION", "dev"),
-		ForwardProxyHeader: envBool("NP_FORWARD_PROXY_HEADER", false),
-		HeartbeatInterval:  envDur("NP_HEARTBEAT", 15*time.Second),
-		IdleTimeout:        envDur("NP_IDLE_TIMEOUT", 10*time.Minute),
+		ServerURLs:        splitCSV(envStr("NP_SERVER_URLS", "")),
+		NodeID:            envStr("NP_NODE_ID", ""),
+		LocalTarget:       envStr("NP_LOCAL_TARGET", ""),
+		CertFile:          envStr("NP_CERT", ""),
+		KeyFile:           envStr("NP_KEY", ""),
+		CAFile:            envStr("NP_CA", ""),
+		Version:           envStr("NP_VERSION", "dev"),
+		HeartbeatInterval: envDur("NP_HEARTBEAT", 15*time.Second),
+		IdleTimeout:       envDur("NP_IDLE_TIMEOUT", 10*time.Minute),
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -50,18 +49,6 @@ func envStr(key, def string) string {
 		return v
 	}
 	return def
-}
-
-func envBool(key string, def bool) bool {
-	v := strings.TrimSpace(os.Getenv(key))
-	if v == "" {
-		return def
-	}
-	b, err := strconv.ParseBool(v)
-	if err != nil {
-		return def
-	}
-	return b
 }
 
 func envDur(key string, def time.Duration) time.Duration {

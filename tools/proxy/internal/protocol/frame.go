@@ -1,11 +1,12 @@
 // Package protocol 定义 nodeproxy（公网转发层）与 agent（节点 sidecar）
 // 之间的控制面与数据面协议。设计文档见 ../../design.md。
 //
-// 数据面：每条客户端 TCP 连接对应一条 yamux stream，stream 头部先写一个
+// 数据面（L7，协议 v2）：每条客户端请求对应一条 yamux stream，stream 头部先写一个
 // PROXY protocol v2 兼容的元数据帧（真实客户端地址 + connID + 时间戳），
-// 之后盲传字节。帧格式遵循 PPv2 规范：未知 TLV 会被规范解析器跳过，
-// 因此将来 tee-node 若支持 PROXY protocol，agent 可把原始帧直接写入节点
-// 连接（NP_FORWARD_PROXY_HEADER）而无需改协议。
+// 之后是 HTTP/1.1 报文（server 侧 ReverseProxy → agent 侧 ReverseProxy → 明文
+// HTTP 回源）。agent 读帧仅用于审计日志；帧格式遵循 PPv2 规范：未知 TLV 会被
+// 规范解析器跳过，将来 tee-node 若支持 PROXY protocol，可把原始帧直接写入
+// 节点连接而无需改协议。
 //
 // 控制面：agent 在 session 上打开的第一条 stream 固定为控制流，
 // 用 length-prefixed JSON（同 localtunnel 握手模式）承载
@@ -23,7 +24,10 @@ import (
 )
 
 // ProtoVersion 协议版本；注册时不匹配直接拒绝。
-const ProtoVersion = 1
+// v2：业务口从 L4 盲管道升级为 L7——数据流 = 元数据帧 + HTTP/1.1
+// （server 侧 ReverseProxy → 隧道 → agent 侧 ReverseProxy → 明文 HTTP 回源）。
+// v1 agent（盲管道语义）与 v2 server 数据面不兼容，注册一律拒绝，防止混部。
+const ProtoVersion = 2
 
 const (
 	ppv2Signature  = "\x0D\x0A\x0D\x0A\x00\x0D\x0A\x51\x55\x49\x54\x0A" // PPv2 固定签名（12 字节）
@@ -118,7 +122,8 @@ func WriteMetaFrame(w io.Writer, f MetaFrame) error {
 }
 
 // ReadMetaFrame 读取元数据帧。返回值还包括原始帧字节（raw），
-// 供 NP_FORWARD_PROXY_HEADER 场景原样转发给支持 PROXY protocol 的目标。
+// 供将来 tee-node 支持 PROXY protocol 时原样转发给目标（L7 下 agent
+// 仅读帧做审计，不使用 raw）。
 func ReadMetaFrame(r io.Reader) (*MetaFrame, []byte, error) {
 	var head [17]byte
 	if _, err := io.ReadFull(r, head[:]); err != nil {

@@ -1,24 +1,25 @@
 // Package proxyagent 是节点侧 sidecar：主动外拨 proxy-server（mTLS），
-// 注册节点、维持心跳与本地健康探测，把隧道里的客户端连接盲转到本机
-// tee-node（127.0.0.1 回环）。对 tee-node 零改动、零入站端口。
+// 注册节点、维持心跳与本地健康探测。L7 数据面：隧道里的每条 stream 是
+// 一个「元数据帧 + HTTP/1.1」连接，由本端 http.Server 服务并经连接池
+// 回源到本机 tee-node（明文 HTTP，127.0.0.1 回环）。对 tee-node 零改动、
+// 零入站端口。
 package proxyagent
 
 import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"net"
+	"net/http"
 	"os"
 	"strconv"
 	"sync"
 	"time"
 
-	"github.com/computeflux/nodeproxy/internal/pipe"
 	"github.com/computeflux/nodeproxy/internal/protocol"
 	"github.com/libp2p/go-yamux/v5"
 )
@@ -31,18 +32,14 @@ var ErrConfigRejected = errors.New("agent: rejected by server")
 type Config struct {
 	ServerURLs  []string // "host:port"（TLS 隐含），逗号分隔多地址互备
 	NodeID      string   // 必须与 server.yaml nodes[].id 及证书 CN 一致
-	LocalTarget string   // 本机 tee-node 地址，如 127.0.0.1:61000
+	LocalTarget string   // 本机 tee-node 地址（host:port，明文 HTTP 回源），如 127.0.0.1:30152
 	CertFile    string
 	KeyFile     string
 	CAFile      string
 	Version     string
 
-	// ForwardProxyHeader 预留：tee-node 未来支持 PROXY protocol 后，
-	// 把元数据帧原样写入目标连接（NP_FORWARD_PROXY_HEADER=1）。
-	ForwardProxyHeader bool
-
 	HeartbeatInterval time.Duration // 默认 15s
-	IdleTimeout       time.Duration // 默认 10m
+	IdleTimeout       time.Duration // 默认 10m（业务口 keep-alive 空闲回收）
 }
 
 // Resolve 校验必填项并应用默认值。
@@ -141,10 +138,15 @@ func runSession(ctx context.Context, url string, baseTLS *tls.Config, cfg Config
 		return fmt.Errorf("bad server url %q: %w", url, err)
 	}
 
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}
 	conn, err := dialer.DialContext(ctx, "tcp", url)
 	if err != nil {
 		return fmt.Errorf("dial %s: %w", url, err)
+	}
+	// 隧道是高频小帧（header/window update/心跳）+ 370ms RTT：关 Nagle，
+	// 否则小包被延迟ACK压着走，延迟毛刺明显（server 侧 accept 的 conn 同样设置）。
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		_ = tcp.SetNoDelay(true)
 	}
 
 	tlsConf := baseTLS.Clone()
@@ -214,6 +216,22 @@ func runSession(ctx context.Context, url string, baseTLS *tls.Config, cfg Config
 		}
 	}()
 
+	// L7 数据面：每条 yamux 数据流先读元数据帧（审计），再喂入
+	// streamListener；每 session 一个 http.Server 把所有 stream 当作连接
+	// 服务，handler 经连接池回源本机 tee-node。
+	listener := newStreamListener()
+	httpSrv := &http.Server{
+		Handler:           logRequests(logger, newOriginProxy(cfg, logger)),
+		ReadHeaderTimeout: 30 * time.Second,
+		IdleTimeout:       cfg.IdleTimeout,
+		// ReadTimeout / WriteTimeout 保持 0：支持大请求体上传与 SSE 长连接。
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_ = httpSrv.Serve(listener)
+	}()
+
 	// 数据流 accept 循环
 	wg.Add(1)
 	go func() {
@@ -223,7 +241,7 @@ func runSession(ctx context.Context, url string, baseTLS *tls.Config, cfg Config
 			if err != nil {
 				return
 			}
-			go handleStream(sctx, st, cfg, logger)
+			go feedStream(sctx, st, listener, logger)
 		}
 	}()
 
@@ -250,59 +268,11 @@ func runSession(ctx context.Context, url string, baseTLS *tls.Config, cfg Config
 	case <-ctrlErrCh:
 	}
 	cancel()
+	_ = listener.Close() // Accept 返回错误 → httpSrv.Serve 退出
+	_ = httpSrv.Close()  // 立即关闭在途连接（yamux stream）
 	sess.Close()
 	wg.Wait()
 	return nil
-}
-
-// handleStream 处理一条客户端连接流：读元数据帧 → 审计日志 →
-// 拨本地目标 → （可选转发 PP 帧）→ 双向盲管道。
-func handleStream(ctx context.Context, stream *yamux.Stream, cfg Config, logger *slog.Logger) {
-	defer stream.Close()
-
-	mf, raw, err := protocol.ReadMetaFrame(stream)
-	if err != nil {
-		logger.Warn("bad meta frame", "err", err)
-		return
-	}
-	hexID := hex.EncodeToString(mf.ConnID[:])
-
-	local, err := net.DialTimeout("tcp", cfg.LocalTarget, 5*time.Second)
-	if err != nil {
-		logger.Error("dial local target failed",
-			"conn", hexID, "client_ip", mf.SrcIP.String(), "target", cfg.LocalTarget, "err", err)
-		return
-	}
-	defer local.Close()
-	if tcp, ok := local.(*net.TCPConn); ok {
-		_ = tcp.SetNoDelay(true)
-	}
-
-	if cfg.ForwardProxyHeader {
-		// 预留：tee-node 支持 PROXY protocol 后，原帧写入使 RemoteAddr 变真实 IP。
-		if _, err := local.Write(raw); err != nil {
-			logger.Error("forward proxy header failed", "conn", hexID, "err", err)
-			return
-		}
-	}
-
-	logger.Info("conn_open",
-		"conn", hexID,
-		"client_ip", mf.SrcIP.String(),
-		"client_port", mf.SrcPort,
-		"target", cfg.LocalTarget,
-	)
-
-	start := time.Now()
-	res := pipe.Bidir(ctx, local, stream, cfg.IdleTimeout)
-	logger.Info("conn_close",
-		"conn", hexID,
-		"to_client_bytes", res.A2B, // 节点 → 客户端
-		"from_client_bytes", res.B2A, // 客户端 → 节点
-		"dur_ms", time.Since(start).Milliseconds(),
-		"idle", res.Idle,
-		"err", errString(res.Err),
-	)
 }
 
 func sendHeartbeat(ctrl *yamux.Stream, cfg Config) {
@@ -329,11 +299,14 @@ func probeLocal(target string) bool {
 	return true
 }
 
+// yamuxConfig 与 server 侧（proxyserver/tunnel.go）保持一致：
+// ConnectionWriteTimeout 30s（国际链路拥塞容忍，防误杀隧道），
+// MaxStreamWindowSize 1MB（限制在途数据，防 bufferbloat）。改一处必改两处。
 func yamuxConfig() *yamux.Config {
 	c := yamux.DefaultConfig()
 	c.KeepAliveInterval = 10 * time.Second
-	c.ConnectionWriteTimeout = 5 * time.Second
-	c.MaxStreamWindowSize = 4 * 1024 * 1024
+	c.ConnectionWriteTimeout = 30 * time.Second
+	c.MaxStreamWindowSize = 1024 * 1024
 	c.AcceptBacklog = 256
 	return c
 }

@@ -1,5 +1,5 @@
-// proxy-server 公网转发层：L4 盲管道 + GeoIP 地域分流 + agent 隧道终结。
-// 设计文档：../../design.md
+// proxy-server 公网转发层：L7 HTTP 反代（可选 TLS 终结）+ GeoIP 地域分流
+// + agent 隧道终结（mTLS + yamux 多路复用）。设计文档：../../design.md
 package main
 
 import (
@@ -51,6 +51,7 @@ func main() {
 	}
 	logger.Info("proxy-server starting",
 		"business", srv.BusinessAddr(),
+		"business_tls", cfg.BusinessTLS.Cert != "",
 		"tunnel", srv.TunnelAddr(),
 		"public_addr", cfg.PublicAddr,
 		"geo", resolver.String(),

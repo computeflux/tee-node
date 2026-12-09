@@ -1,6 +1,6 @@
 # nodeproxy — 公网 L4 地域分流转发方案设计
 
-> 状态：定稿待评审（2026-12-07）
+> 状态：定稿待评审（2026-12-07）；**2026-12-09 业务口升级 L7，见 §11**（下文 L4 盲管道描述为初版设计，数据面/协议以 §11 为准）
 > 需求来源：本目录 `Readme.md`
 > 关联代码：`pkg/services/local_tunnel/`（yamux 隧道模式参照）、`pkg/services/gateway/validatorproxy/`（节点寻址缺口参照）
 
@@ -9,6 +9,8 @@
 在公网 VPS 上部署单一组件 **proxy-server**，做 **L4 盲管道转发**：按客户端源 IP 的 GeoIP 结果把 TCP 连接分流到对应地域的区块链节点（中国 IP → 节点 A，外国 IP → 节点 B）。节点侧部署 **agent sidecar**（主动外拨，NAT 友好），tee-node **零改动**。TLS 保持客户端 ↔ 节点端到端，代理与 agent 均为盲管道、不持有私钥、不解析明文。
 
 真实客户端 IP 无法进入未改造 tee-node 的 `r.RemoteAddr`（物理约束，见 §1.2），通过 **三段审计链**（proxy 日志 ↔ agent 日志 ↔ 节点日志，按 connID/端口对账）实现**请求级**溯源；per-IP 限流/封禁上移到代理边缘。
+
+> ⚠️ **2026-12-09 更新**：业务口已从 L4 盲管道升级为 **L7 HTTP 反代**（TLS 在 VPS 终结、隧道内跑 HTTP、agent 连接池回源），协议升至 v2。动机、架构与取舍见 **§11**；本文其余章节的 L4/盲管道/元数据帧描述保留为初版设计背景。
 
 ## 1. 背景与需求
 
@@ -309,3 +311,60 @@ bash deploy/ca-init.sh --dir /etc/nodeproxy \
 ## 10. 决策记录
 
 - **2026-12-07**：约束定稿 C1–C6（§1.2）；GeoIP 数据源拍板 **GeoLite2**（§9-3）；节点清单/域名/VPS 待定（§9-4/6，不阻塞开发）；Phase 1 MVP 骨架开工，代码在本目录（独立 go.mod 模块 `github.com/computeflux/nodeproxy`）。
+
+## 11. L7 改造（2026-12-09）
+
+### 11.1 动机
+
+L4 盲管道下，客户端 TLS 握手要穿越 **客户端→VPS→隧道→节点** 全路径再原路返回（国际链路 RTT ≈ 370ms 时额外 +1.5~3s），且每条新 TCP 连接都要重走一遍。用户诉求：「做成 L7，连接做成 UDP 转发或 TCP 多路复用」；同时 tee-node 30152 已改为**明文 HTTP**。
+
+**选型：TCP 多路复用（已有 yamux），不做 UDP/QUIC。** 理由：
+
+1. 隧道本就是**单条 mTLS 长连接承载所有 stream**（yamux）——这就是 TCP 多路复用，开 stream 无需额外 RTT（SYN 与数据同批发送）。
+2. 延迟痛点是「重复 TLS 握手走全路径」，QUIC 的 0-RTT/连接迁移/无队头阻塞并不对症；真正的收益来自 **TLS 在 VPS 终结**。
+3. QUIC 引入新依赖（quic-go）、新协议面、UDP 防火墙风险，收益不成比例。将来若隧道队头阻塞成为实测瓶颈再评估。
+
+### 11.2 新架构
+
+```
+Zed/客户端 ──HTTPS(TLS 在 VPS 终结)──▶ VPS:8443 [proxy-server L7]
+                                        │  HTTP/1.1 over yamux stream（每请求一条，
+                                        │  全部复用同一条 mTLS 长连接 = TCP 多路复用）
+                                        ▼
+                                   [proxy-agent] ──HTTP(连接池, 回环 keep-alive)──▶ 127.0.0.1:30152（明文 HTTP）
+```
+
+| 段 | 协议 | 说明 |
+|----|------|------|
+| 客户端→VPS:8443 | HTTPS（可选）/ HTTP | `business_tls` 配置 cert/key 即终结 TLS；握手只在客户端↔VPS（快段 1 RTT） |
+| VPS→agent:7000 | mTLS + yamux（不变） | 数据流 = 元数据帧（PPv2 兼容，审计）+ HTTP/1.1 |
+| agent→127.0.0.1:30152 | 明文 HTTP | `http.Transport` 连接池（MaxIdleConnsPerHost=64），回环零成本复用 |
+
+### 11.3 关键设计点
+
+1. **server 侧每请求一条 yamux stream**（`DisableKeepAlives`）：地域路由/跨节点重试的正确性优先于 stream 复用；开 stream 无额外 RTT，复用收益 negligible。选节点/写元数据帧在 `DialContext` 完成（Transport 拨号 ctx 保留请求 values，可拿到真实客户端 IP/地域/请求 ID）。
+2. **agent 侧每 session 一个 `http.Server`**：yamux stream 适配成 `net.Listener`（`streamListener`，ch 只写不关、done 信号关闭，避免 send-on-closed panic），handler 为 `ReverseProxy` → 连接池回源。
+3. **两侧 `FlushInterval: -1` + `DisableCompression: true`**：SSE/流式响应逐写 flush 不被缓冲；不做透明解压（否则流式被整体缓冲且改变 Content-Encoding 语义）。
+4. **审计链保留**：元数据帧（connID/真实客户端 IP）照写照读；另加 `X-Request-Id` / `X-Forwarded-For/Proto/Host` 头。XFF 由 ReverseProxy Director 模式自动追加（Go ≥ 1.22），server 侧先 Del 客户端伪造值；agent 侧自动追加隧道对端 IP（标准链式语义，首值=真实客户端）。
+5. **协议版本 v2**：数据面语义变更（盲管道 → 元数据帧+HTTP），注册时版本不匹配直接拒绝，防止 server/agent 混部。
+6. **限流语义变更**：per-IP 限制从「TCP 连接」改为「在途请求」（keep-alive 下一条连接可承载多请求）；部署脚本默认 `new_conns_per_ip_per_sec` 10→50。
+7. **业务口 TLS 终结默认可用**：部署脚本默认复用内部 CA 的 server.pem（SAN 含公开域名）；客户端不信任该 CA 时可用 `NP_PUBLIC_TLS_CERT/KEY` 提供公网证书，或 `NP_PUBLIC_TLS_DISABLED=1` 走明文 HTTP。脚本仍不签发公网证书。
+
+### 11.4 延迟账本
+
+| 项 | L4（改造前） | L7（改造后） |
+|----|-------------|-------------|
+| TLS 握手 | 全路径 2×RTT（≈740ms+） | 客户端↔VPS 1×RTT（快段） |
+| 每请求建连 | 新 TCP + 隧道 stream + （当时）节点 TLS | 隧道 stream（无 RTT 开销）+ 回环池化连接（0 握手） |
+| 剩余不可省 | — | VPS↔agent 链路物理 RTT（国际链路 ≈370ms，请求/响应字节必经） |
+
+### 11.5 限制与已知边界
+
+- 业务口只服务 **HTTP(S)**；非 HTTP 的裸 TCP 不再转发（L4 能力移除，git 历史可查）。
+- **WebSocket 未验证**：ReverseProxy 的 Upgrade 路径理论上可穿透（两侧 hop-by-hop 处理由 stdlib 保证），未写测试；需要时补。
+- agent 回源目标必须是**明文 HTTP**（30152 现状）；若将来目标改 HTTPS 需给 agent 加 scheme/证书配置。
+- 测试假 backend 不能用 `io.Copy(w, r.Body)` 回显：dst 为 ResponseWriter 时走 net/http `ReadFrom` 嗅探路径（先写 512 字节 SniffLen），与流式请求体叠加会静默截断——测试已改用 ReadAll+Write 并注释说明。
+
+### 11.6 测试覆盖
+
+`internal/proxyserver/integration_test.go`：地域路由（cn/other）、跨地域兜底、全灭 503、审计头透传（XFF 首值/请求 ID）、per-IP 并发限流 429、POST 大 body 透传、SSE 流式即时性（首事件 <500ms，后端 600ms/事件）、业务口 TLS 终结（信任内部 CA 的 https 通、明文打 TLS 口回 400）。`-count=3/5` 无 flaky。

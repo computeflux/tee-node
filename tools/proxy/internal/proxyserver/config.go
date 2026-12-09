@@ -36,6 +36,14 @@ type TLSConfig struct {
 	Key  string `yaml:"key"`
 }
 
+// BusinessTLSConfig 业务口 TLS 终结（可选，独立于隧道 mTLS）。
+// cert+key 同时给出时，客户端→VPS 段在业务口加密（TLS 握手只在客户端↔VPS
+// 之间完成，不再端到端穿越隧道）；留空则业务口服务明文 HTTP。
+type BusinessTLSConfig struct {
+	Cert string `yaml:"cert"`
+	Key  string `yaml:"key"`
+}
+
 // TimeoutsConfig 各超时（字符串 duration，空值走默认）。
 type TimeoutsConfig struct {
 	RegisterTimeout   string `yaml:"register_timeout"`
@@ -46,15 +54,16 @@ type TimeoutsConfig struct {
 
 // Config 对应 server.yaml。
 type Config struct {
-	Listen       string         `yaml:"listen"`
-	TunnelListen string         `yaml:"tunnel_listen"`
-	PublicAddr   string         `yaml:"public_addr"`
-	GeoIP        geo.Config     `yaml:"geoip"`
-	Policy       PolicyConfig   `yaml:"policy"`
-	Limits       LimitsConfig   `yaml:"limits"`
-	Nodes        []NodeConfig   `yaml:"nodes"`
-	TLS          TLSConfig      `yaml:"tls"`
-	Timeouts     TimeoutsConfig `yaml:"timeouts"`
+	Listen       string            `yaml:"listen"`
+	TunnelListen string            `yaml:"tunnel_listen"`
+	PublicAddr   string            `yaml:"public_addr"`
+	GeoIP        geo.Config        `yaml:"geoip"`
+	Policy       PolicyConfig      `yaml:"policy"`
+	Limits       LimitsConfig      `yaml:"limits"`
+	Nodes        []NodeConfig      `yaml:"nodes"`
+	TLS          TLSConfig         `yaml:"tls"`
+	BusinessTLS  BusinessTLSConfig `yaml:"business_tls"`
+	Timeouts     TimeoutsConfig    `yaml:"timeouts"`
 }
 
 // Resolve 应用默认值并校验；就地修改 cfg。
@@ -97,6 +106,9 @@ func (c *Config) Resolve() error {
 	}
 	if c.TLS.CA == "" || c.TLS.Cert == "" || c.TLS.Key == "" {
 		return errors.New("tls.ca / tls.cert / tls.key are required")
+	}
+	if (c.BusinessTLS.Cert == "") != (c.BusinessTLS.Key == "") {
+		return errors.New("business_tls.cert and business_tls.key must be set together")
 	}
 	return nil
 }

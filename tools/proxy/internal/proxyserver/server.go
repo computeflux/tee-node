@@ -1,4 +1,4 @@
-// Package proxyserver 实现公网转发层：L4 盲管道 + GeoIP 地域分流 +
+// Package proxyserver 实现公网转发层：L7 HTTP 反代 + GeoIP 地域分流 +
 // agent 隧道（mTLS + yamux）终结。设计文档见 ../../design.md。
 package proxyserver
 
@@ -6,9 +6,12 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httputil"
 	"os"
 	"strconv"
 	"sync"
@@ -28,6 +31,12 @@ type Server struct {
 	lim      *limiter
 	tlsConf  *tls.Config
 	log      *slog.Logger
+
+	// 业务口 L7：http.Server + ReverseProxy（经 yamux 隧道回源）。
+	httpSrv *http.Server
+	proxy   *httputil.ReverseProxy
+	bizCert string // 业务口 TLS 证书路径（空 = 明文 HTTP）
+	bizKey  string
 
 	publicIP   net.IP
 	publicPort int
@@ -128,7 +137,18 @@ func New(cfg Config, resolver geo.Resolver, logger *slog.Logger) (*Server, error
 		return nil, fmt.Errorf("listen %s: %w", cfg.TunnelListen, err)
 	}
 
-	return &Server{
+	// 业务口 TLS 终结（可选）：fail-fast 校验证书可读（Resolve 已保证成对）。
+	var bizCert, bizKey string
+	if cfg.BusinessTLS.Cert != "" {
+		if _, err := tls.LoadX509KeyPair(cfg.BusinessTLS.Cert, cfg.BusinessTLS.Key); err != nil {
+			ln.Close()
+			tunLn.Close()
+			return nil, fmt.Errorf("load business tls pair: %w", err)
+		}
+		bizCert, bizKey = cfg.BusinessTLS.Cert, cfg.BusinessTLS.Key
+	}
+
+	s := &Server{
 		cfg:               cfg,
 		ln:                ln,
 		tunLn:             tunLn,
@@ -137,6 +157,8 @@ func New(cfg Config, resolver geo.Resolver, logger *slog.Logger) (*Server, error
 		lim:               newLimiter(cfg.Limits),
 		tlsConf:           tlsConf,
 		log:               logger,
+		bizCert:           bizCert,
+		bizKey:            bizKey,
 		publicIP:          publicIP,
 		publicPort:        publicPort,
 		registerTimeout:   registerTimeout,
@@ -145,7 +167,16 @@ func New(cfg Config, resolver geo.Resolver, logger *slog.Logger) (*Server, error
 		watchdogInterval:  watchdogInterval,
 		idleTimeout:       idleTimeout,
 		fallbackCross:     cfg.Policy.Fallback == "cross",
-	}, nil
+	}
+	s.proxy = s.buildProxy()
+	// ReadTimeout / WriteTimeout 保持 0：支持大请求体上传与 SSE 长连接；
+	// 只限请求头读取超时（防 slowloris）。
+	s.httpSrv = &http.Server{
+		Handler:           http.HandlerFunc(s.handleHTTP),
+		ReadHeaderTimeout: 30 * time.Second,
+		IdleTimeout:       idleTimeout,
+	}
+	return s, nil
 }
 
 // BusinessAddr / TunnelAddr 返回已绑定的实际监听地址。
@@ -155,44 +186,47 @@ func (s *Server) TunnelAddr() string   { return s.tunLn.Addr().String() }
 // HealthyNodeIDs 当前健康节点（供测试/运维观测）。
 func (s *Server) HealthyNodeIDs() []string { return s.reg.HealthyIDs() }
 
-// Run 启动 accept 循环与看门狗，阻塞直到 ctx 取消后优雅退出。
+// Run 启动业务口服务、隧道 accept 循环与看门狗，阻塞直到 ctx 取消后优雅退出。
 func (s *Server) Run(ctx context.Context) error {
 	s.ctx, s.cancel = context.WithCancel(ctx)
 
-	s.wg.Add(3)
-	go s.acceptBusiness()
+	serveErr := make(chan error, 1)
+	go func() {
+		var err error
+		if s.bizCert != "" {
+			err = s.httpSrv.ServeTLS(s.ln, s.bizCert, s.bizKey)
+		} else {
+			err = s.httpSrv.Serve(s.ln)
+		}
+		if errors.Is(err, http.ErrServerClosed) {
+			err = nil
+		}
+		serveErr <- err
+	}()
+
+	s.wg.Add(2)
 	go s.acceptTunnel()
 	go s.watchdog()
 
 	<-ctx.Done()
 	s.log.Info("shutting down")
-	s.ln.Close()
 	s.tunLn.Close()
 	for _, n := range s.reg.Nodes() {
 		n.Session.Close()
 	}
+
+	// 业务口：先停接新连接，给在途请求 5s 宽限，超时强制关闭
+	// （LLM 长连接直接被断，由客户端重试）。
+	shutCtx, shutCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := s.httpSrv.Shutdown(shutCtx); err != nil {
+		s.log.Warn("business drain timeout, forcing close", "err", err.Error())
+		_ = s.httpSrv.Close()
+	}
+	shutCancel()
+
 	s.wg.Wait()
 	s.cancel()
-	return nil
-}
-
-func (s *Server) acceptBusiness() {
-	defer s.wg.Done()
-	for {
-		conn, err := s.ln.Accept()
-		if err != nil {
-			if s.ctx.Err() != nil {
-				return
-			}
-			s.log.Error("business accept", "err", err)
-			continue
-		}
-		s.wg.Add(1)
-		go func() {
-			defer s.wg.Done()
-			s.handleBusiness(conn)
-		}()
-	}
+	return <-serveErr
 }
 
 func (s *Server) acceptTunnel() {
@@ -239,11 +273,4 @@ func parseDur(s string, def time.Duration) (time.Duration, error) {
 		return def, nil
 	}
 	return time.ParseDuration(s)
-}
-
-func errString(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
 }

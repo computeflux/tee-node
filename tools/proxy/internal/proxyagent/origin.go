@@ -1,0 +1,159 @@
+package proxyagent
+
+import (
+	"context"
+	"encoding/hex"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"sync"
+	"time"
+
+	"github.com/computeflux/nodeproxy/internal/protocol"
+	"github.com/libp2p/go-yamux/v5"
+)
+
+// streamListener 把一串 yamux stream（每条 = 一个客户端请求连接）适配成
+// http.Server 可 Serve 的 net.Listener。ch 只写不关（关闭用 done 信号），
+// 避免向已关闭 channel 发送导致 panic。
+type streamListener struct {
+	ch   chan net.Conn
+	done chan struct{}
+	once sync.Once
+}
+
+// newStreamListener 构建监听器（ch / done 必须同时初始化，
+// 否则 Close 会 panic: close of nil channel）。
+func newStreamListener() *streamListener {
+	return &streamListener{
+		ch:   make(chan net.Conn, 256),
+		done: make(chan struct{}),
+	}
+}
+
+func (l *streamListener) Accept() (net.Conn, error) {
+	select {
+	case <-l.done:
+		return nil, net.ErrClosed
+	case c := <-l.ch:
+		return c, nil
+	}
+}
+
+func (l *streamListener) Close() error {
+	l.once.Do(func() { close(l.done) })
+	return nil
+}
+
+func (l *streamListener) Addr() net.Addr { return streamAddr{} }
+
+type streamAddr struct{}
+
+func (streamAddr) Network() string { return "yamux" }
+func (streamAddr) String() string  { return "yamux-stream" }
+
+// feedStream 读取元数据帧（真实客户端地址 + connID，与 server 侧审计日志
+// 对账），然后把 stream 喂入 listener 交给 http.Server 服务。
+// 移交后 stream 归 http.Server 所有（session 结束时随 yamux 一起关闭）。
+func feedStream(ctx context.Context, st *yamux.Stream, l *streamListener, logger *slog.Logger) {
+	mf, _, err := protocol.ReadMetaFrame(st)
+	if err != nil {
+		logger.Warn("bad meta frame", "err", err)
+		st.Close()
+		return
+	}
+	logger.Info("conn_open",
+		"conn", hex.EncodeToString(mf.ConnID[:]),
+		"client_ip", mf.SrcIP.String(),
+		"client_port", mf.SrcPort,
+	)
+	select {
+	case l.ch <- st:
+	case <-l.done:
+		st.Close()
+	case <-ctx.Done():
+		st.Close()
+	}
+}
+
+// newOriginProxy 构建回源 ReverseProxy：经连接池（keep-alive 复用回环 TCP
+// 连接）把请求转发到本机 tee-node 的明文 HTTP 端口。
+func newOriginProxy(cfg Config, logger *slog.Logger) *httputil.ReverseProxy {
+	target := cfg.LocalTarget
+	transport := &http.Transport{
+		DialContext:         (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		MaxIdleConns:        256,
+		MaxIdleConnsPerHost: 64,
+		IdleConnTimeout:     90 * time.Second,
+		// 关闭透明解压：SSE/流式响应不被解压缓冲，上游 Content-Encoding 原样透传。
+		DisableCompression: true,
+		// 不设 ResponseHeaderTimeout：LLM 首 token 可能很慢，靠客户端取消兜底。
+	}
+	return &httputil.ReverseProxy{
+		Director: func(outreq *http.Request) {
+			outreq.URL.Scheme = "http"
+			outreq.URL.Host = target
+			outreq.Host = "" // Host 头改用 URL.Host（本机目标）
+			// Connection / hop-by-hop 头无需手动处理：ReverseProxy 会在
+			// Director 之后统一 removeHopByHopHeaders 并重置 outreq.Close=false，
+			// 回环连接池可正常复用（server 侧每请求带 Connection: close 也不例外）。
+		},
+		Transport: transport,
+		// 每写必 flush：SSE / 流式响应即时透传。
+		FlushInterval: -1,
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			logger.Error("origin proxy error", "err", err.Error(),
+				"target", target, "method", r.Method, "path", r.URL.Path)
+			http.Error(w, "bad gateway", http.StatusBadGateway)
+		},
+	}
+}
+
+// logRequests 每请求日志：req_id（与 server 侧对账）/ 真实客户端
+// （X-Forwarded-For，mTLS 隧道内可信）/ 状态 / 耗时。
+func logRequests(logger *slog.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w}
+		next.ServeHTTP(sw, r)
+		logger.Info("http",
+			"req_id", r.Header.Get("X-Request-Id"),
+			"client_ip", r.Header.Get("X-Forwarded-For"),
+			"method", r.Method,
+			"path", r.URL.Path,
+			"status", sw.status,
+			"dur_ms", time.Since(start).Milliseconds(),
+		)
+	})
+}
+
+// statusWriter 捕获响应状态码供日志使用。透传 Flush/Unwrap，
+// 否则 ReverseProxy 对 SSE 的流式 flush 失效。
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap 让 http.ResponseController 能穿透本包装找到 Flusher 等。
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }

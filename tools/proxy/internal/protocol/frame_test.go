@@ -33,7 +33,7 @@ func TestMetaFrameRoundTripIPv4(t *testing.T) {
 	require.Equal(t, f.SrcPort, got.SrcPort)
 	require.Equal(t, f.DstPort, got.DstPort)
 
-	// raw 必须与写入字节一致（NP_FORWARD_PROXY_HEADER 原样转发依赖此性质）
+	// raw 必须与写入字节一致（将来 PROXY protocol 原样转发依赖此性质）
 	require.Equal(t, written, raw)
 
 	// 签名与版本字节

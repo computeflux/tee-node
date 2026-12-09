@@ -10,12 +10,21 @@ import (
 	"github.com/libp2p/go-yamux/v5"
 )
 
-// yamuxConfig 隧道 session 配置（盲管道大窗口，利于流式/大响应吞吐）。
+// yamuxConfig 隧道 session 配置。
+//
+// ConnectionWriteTimeout 30s：国际链路（RTT ≈ 370ms）上 LLM 流式响应占满
+// 上行时，反向的小帧（window update / 请求）可能停滞 >5s；旧值 5s 会误杀
+// 整条隧道（实测每 30~90s 断一次，在途流全断）。放宽到 30s 容忍瞬时拥塞；
+// 真死对端仍由 keepalive ping（空闲 10s 周期）与应用层心跳（15s/45s）兜底。
+//
+// MaxStreamWindowSize 1MB：限制慢链路上的在途数据量（4MB 远超 BDP，
+// 会在中间设备堆深队列 → bufferbloat → 加剧写停滞）；LLM token 流是 KB/s
+// 级，1MB 仍远大于需求。
 func yamuxConfig() *yamux.Config {
 	c := yamux.DefaultConfig()
 	c.KeepAliveInterval = 10 * time.Second
-	c.ConnectionWriteTimeout = 5 * time.Second
-	c.MaxStreamWindowSize = 4 * 1024 * 1024
+	c.ConnectionWriteTimeout = 30 * time.Second
+	c.MaxStreamWindowSize = 1024 * 1024
 	c.AcceptBacklog = 256
 	return c
 }

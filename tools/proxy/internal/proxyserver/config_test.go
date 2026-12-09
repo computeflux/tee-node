@@ -106,6 +106,12 @@ func TestConfigResolveValidation(t *testing.T) {
 		"affinity set":   func(c *proxyserver.Config) { c.Policy.AffinityTTL = 5 },
 		"negative limit": func(c *proxyserver.Config) { c.Limits.MaxConnsPerIP = -1 },
 		"missing tls ca": func(c *proxyserver.Config) { c.TLS.CA = "" },
+		"business tls cert only": func(c *proxyserver.Config) {
+			c.BusinessTLS.Cert = "/tmp/x.pem"
+		},
+		"business tls key only": func(c *proxyserver.Config) {
+			c.BusinessTLS.Key = "/tmp/x.key"
+		},
 	}
 	for name, f := range cases {
 		c := mut(f)
