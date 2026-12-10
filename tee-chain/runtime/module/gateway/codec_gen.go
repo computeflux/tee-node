@@ -528,6 +528,35 @@ func (v *ModelInfoWithProvider) Decode(data []byte) (int, error) {
 	return off, nil
 }
 
+// Encode SCALE 编码 ModelPriceMeta。
+func (v *ModelPriceMeta) Encode() ([]byte, error) {
+	var buf []byte
+	buf = store.EncodeCompact(buf, uint64(len(v.Source)))
+	buf = append(buf, v.Source...)
+	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.UpdatedAt))
+	return buf, nil
+}
+
+// Decode SCALE 解码 ModelPriceMeta。
+func (v *ModelPriceMeta) Decode(data []byte) (int, error) {
+	off := 0
+	{
+		n, sz := store.DecodeCompact(data[off:])
+		off += sz
+		if off+int(n) > len(data) {
+			return 0, fmt.Errorf("EOF reading Source")
+		}
+		v.Source = string(data[off : off+int(n)])
+		off += int(n)
+	}
+	if off+8 > len(data) {
+		return 0, fmt.Errorf("EOF reading UpdatedAt")
+	}
+	v.UpdatedAt = binary.LittleEndian.Uint64(data[off:])
+	off += 8
+	return off, nil
+}
+
 // Encode SCALE 编码 ModelReport。
 func (v *ModelReport) Encode() ([]byte, error) {
 	var buf []byte
@@ -597,9 +626,12 @@ func (v *ModelRoute) Encode() ([]byte, error) {
 	buf = store.EncodeCompact(buf, uint64(len(v.Name)))
 	buf = append(buf, v.Name...)
 	buf = binary.LittleEndian.AppendUint16(buf, uint16(v.RouteType))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.InPrice))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.CachedPrice))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.OutPrice))
+	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.MinInPrice))
+	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.MaxInPrice))
+	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.MinCachedPrice))
+	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.MaxCachedPrice))
+	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.MinOutPrice))
+	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.MaxOutPrice))
 	buf = store.EncodeCompact(buf, uint64(len(v.ModelIds)))
 	for i := range v.ModelIds {
 		buf = binary.LittleEndian.AppendUint64(buf, uint64(v.ModelIds[i]))
@@ -636,19 +668,34 @@ func (v *ModelRoute) Decode(data []byte) (int, error) {
 	v.RouteType = binary.LittleEndian.Uint16(data[off:])
 	off += 2
 	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading InPrice")
+		return 0, fmt.Errorf("EOF reading MinInPrice")
 	}
-	v.InPrice = binary.LittleEndian.Uint64(data[off:])
+	v.MinInPrice = binary.LittleEndian.Uint64(data[off:])
 	off += 8
 	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading CachedPrice")
+		return 0, fmt.Errorf("EOF reading MaxInPrice")
 	}
-	v.CachedPrice = binary.LittleEndian.Uint64(data[off:])
+	v.MaxInPrice = binary.LittleEndian.Uint64(data[off:])
 	off += 8
 	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading OutPrice")
+		return 0, fmt.Errorf("EOF reading MinCachedPrice")
 	}
-	v.OutPrice = binary.LittleEndian.Uint64(data[off:])
+	v.MinCachedPrice = binary.LittleEndian.Uint64(data[off:])
+	off += 8
+	if off+8 > len(data) {
+		return 0, fmt.Errorf("EOF reading MaxCachedPrice")
+	}
+	v.MaxCachedPrice = binary.LittleEndian.Uint64(data[off:])
+	off += 8
+	if off+8 > len(data) {
+		return 0, fmt.Errorf("EOF reading MinOutPrice")
+	}
+	v.MinOutPrice = binary.LittleEndian.Uint64(data[off:])
+	off += 8
+	if off+8 > len(data) {
+		return 0, fmt.Errorf("EOF reading MaxOutPrice")
+	}
+	v.MaxOutPrice = binary.LittleEndian.Uint64(data[off:])
 	off += 8
 	{
 		n, sz := store.DecodeCompact(data[off:])
@@ -1016,6 +1063,127 @@ func (v *RechargeRecord) Decode(data []byte) (int, error) {
 	}
 	v.BlockHeight = binary.LittleEndian.Uint64(data[off:])
 	off += 8
+	return off, nil
+}
+
+// Encode SCALE 编码 RouteJoinApplication。
+func (v *RouteJoinApplication) Encode() ([]byte, error) {
+	var buf []byte
+	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.ModelID))
+	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.RouteID))
+	buf = binary.LittleEndian.AppendUint32(buf, v.Applicant.T)
+	buf = store.EncodeCompact(buf, uint64(len(v.Applicant.V)))
+	buf = append(buf, v.Applicant.V...)
+	buf = append(buf, byte(v.Status))
+	buf = store.EncodeCompact(buf, uint64(len(v.Reason)))
+	buf = append(buf, v.Reason...)
+	buf = binary.LittleEndian.AppendUint32(buf, v.Handler.T)
+	buf = store.EncodeCompact(buf, uint64(len(v.Handler.V)))
+	buf = append(buf, v.Handler.V...)
+	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.CreatedAt))
+	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.HandledAt))
+	return buf, nil
+}
+
+// Decode SCALE 解码 RouteJoinApplication。
+func (v *RouteJoinApplication) Decode(data []byte) (int, error) {
+	off := 0
+	if off+8 > len(data) {
+		return 0, fmt.Errorf("EOF reading ModelID")
+	}
+	v.ModelID = binary.LittleEndian.Uint64(data[off:])
+	off += 8
+	if off+8 > len(data) {
+		return 0, fmt.Errorf("EOF reading RouteID")
+	}
+	v.RouteID = binary.LittleEndian.Uint64(data[off:])
+	off += 8
+	if off+4 > len(data) {
+		return 0, fmt.Errorf("EOF reading Applicant.T")
+	}
+	v.Applicant.T = binary.LittleEndian.Uint32(data[off:])
+	off += 4
+	{
+		n, sz := store.DecodeCompact(data[off:])
+		off += sz
+		if off+int(n) > len(data) {
+			return 0, fmt.Errorf("EOF reading Applicant.V")
+		}
+		v.Applicant.V = make([]byte, n)
+		copy(v.Applicant.V, data[off:off+int(n)])
+		off += int(n)
+	}
+	if off >= len(data) {
+		return 0, fmt.Errorf("EOF reading Status")
+	}
+	v.Status = RouteJoinStatus(data[off])
+	off++
+	{
+		n, sz := store.DecodeCompact(data[off:])
+		off += sz
+		if off+int(n) > len(data) {
+			return 0, fmt.Errorf("EOF reading Reason")
+		}
+		v.Reason = string(data[off : off+int(n)])
+		off += int(n)
+	}
+	if off+4 > len(data) {
+		return 0, fmt.Errorf("EOF reading Handler.T")
+	}
+	v.Handler.T = binary.LittleEndian.Uint32(data[off:])
+	off += 4
+	{
+		n, sz := store.DecodeCompact(data[off:])
+		off += sz
+		if off+int(n) > len(data) {
+			return 0, fmt.Errorf("EOF reading Handler.V")
+		}
+		v.Handler.V = make([]byte, n)
+		copy(v.Handler.V, data[off:off+int(n)])
+		off += int(n)
+	}
+	if off+8 > len(data) {
+		return 0, fmt.Errorf("EOF reading CreatedAt")
+	}
+	v.CreatedAt = binary.LittleEndian.Uint64(data[off:])
+	off += 8
+	if off+8 > len(data) {
+		return 0, fmt.Errorf("EOF reading HandledAt")
+	}
+	v.HandledAt = binary.LittleEndian.Uint64(data[off:])
+	off += 8
+	return off, nil
+}
+
+// Encode SCALE 编码 RouteJoinApplicationWithID。
+func (v *RouteJoinApplicationWithID) Encode() ([]byte, error) {
+	var buf []byte
+	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.ID))
+	{
+		b, err := v.Data.Encode()
+		if err != nil {
+			return nil, err
+		}
+		buf = append(buf, b...)
+	}
+	return buf, nil
+}
+
+// Decode SCALE 解码 RouteJoinApplicationWithID。
+func (v *RouteJoinApplicationWithID) Decode(data []byte) (int, error) {
+	off := 0
+	if off+8 > len(data) {
+		return 0, fmt.Errorf("EOF reading ID")
+	}
+	v.ID = binary.LittleEndian.Uint64(data[off:])
+	off += 8
+	{
+		n, err := v.Data.Decode(data[off:])
+		if err != nil {
+			return 0, err
+		}
+		off += n
+	}
 	return off, nil
 }
 

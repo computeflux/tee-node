@@ -38,6 +38,36 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 			return fmt.Errorf("add_deposit: amount: %w", err)
 		}
 		return m.AddDeposit(providerID, amount)
+	case [4]byte{0xc3, 0xb6, 0x42, 0x63}:
+		if err := store.RequireArgLen(args, 2, "admin_add_model_to_route"); err != nil {
+			return err
+		}
+		modelID, err := store.DecodeScaleArgBytes[uint64](args[0])
+		if err != nil {
+			return fmt.Errorf("admin_add_model_to_route: modelID: %w", err)
+		}
+		routeID, err := store.DecodeScaleArgBytes[uint64](args[1])
+		if err != nil {
+			return fmt.Errorf("admin_add_model_to_route: routeID: %w", err)
+		}
+		return m.AdminAddModelToRoute(modelID, routeID)
+	case [4]byte{0xb0, 0x97, 0x16, 0x5a}:
+		if err := store.RequireArgLen(args, 3, "apply_join_route"); err != nil {
+			return err
+		}
+		modelID, err := store.DecodeScaleArgBytes[uint64](args[0])
+		if err != nil {
+			return fmt.Errorf("apply_join_route: modelID: %w", err)
+		}
+		routeID, err := store.DecodeScaleArgBytes[uint64](args[1])
+		if err != nil {
+			return fmt.Errorf("apply_join_route: routeID: %w", err)
+		}
+		reason, err := store.DecodeScaleArgBytes[string](args[2])
+		if err != nil {
+			return fmt.Errorf("apply_join_route: reason: %w", err)
+		}
+		return m.ApplyJoinRoute(modelID, routeID, reason)
 	case [4]byte{0x0e, 0x41, 0xe1, 0x1e}:
 		if err := store.RequireArgLen(args, 5, "apply_withdraw"); err != nil {
 			return err
@@ -63,6 +93,15 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 			return fmt.Errorf("apply_withdraw: nonce: %w", err)
 		}
 		return m.ApplyWithdraw(chainID, token, providerID, amount, nonce)
+	case [4]byte{0xd9, 0x17, 0x1a, 0x7c}:
+		if err := store.RequireArgLen(args, 1, "approve_route_application"); err != nil {
+			return err
+		}
+		applicationID, err := store.DecodeScaleArgBytes[uint64](args[0])
+		if err != nil {
+			return fmt.Errorf("approve_route_application: applicationID: %w", err)
+		}
+		return m.ApproveRouteApplication(applicationID)
 	case [4]byte{0x03, 0xf0, 0xcd, 0xa2}:
 		if err := store.RequireArgLen(args, 4, "audit_model"); err != nil {
 			return err
@@ -120,7 +159,7 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 		}
 		return m.CreateProvider(name, logoURL, description, region, deposit)
 	case [4]byte{0x55, 0x87, 0x0f, 0x33}:
-		if err := store.RequireArgLen(args, 6, "create_route"); err != nil {
+		if err := store.RequireArgLen(args, 9, "create_route"); err != nil {
 			return err
 		}
 		name, err := store.DecodeScaleArgBytes[string](args[0])
@@ -131,23 +170,35 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 		if err != nil {
 			return fmt.Errorf("create_route: routeType: %w", err)
 		}
-		inPrice, err := store.DecodeScaleArgBytes[uint64](args[2])
+		minInPrice, err := store.DecodeScaleArgBytes[uint64](args[2])
 		if err != nil {
-			return fmt.Errorf("create_route: inPrice: %w", err)
+			return fmt.Errorf("create_route: minInPrice: %w", err)
 		}
-		cachedPrice, err := store.DecodeScaleArgBytes[uint64](args[3])
+		maxInPrice, err := store.DecodeScaleArgBytes[uint64](args[3])
 		if err != nil {
-			return fmt.Errorf("create_route: cachedPrice: %w", err)
+			return fmt.Errorf("create_route: maxInPrice: %w", err)
 		}
-		outPrice, err := store.DecodeScaleArgBytes[uint64](args[4])
+		minCachedPrice, err := store.DecodeScaleArgBytes[uint64](args[4])
 		if err != nil {
-			return fmt.Errorf("create_route: outPrice: %w", err)
+			return fmt.Errorf("create_route: minCachedPrice: %w", err)
 		}
-		isOfficial, err := store.DecodeScaleArgBytes[bool](args[5])
+		maxCachedPrice, err := store.DecodeScaleArgBytes[uint64](args[5])
+		if err != nil {
+			return fmt.Errorf("create_route: maxCachedPrice: %w", err)
+		}
+		minOutPrice, err := store.DecodeScaleArgBytes[uint64](args[6])
+		if err != nil {
+			return fmt.Errorf("create_route: minOutPrice: %w", err)
+		}
+		maxOutPrice, err := store.DecodeScaleArgBytes[uint64](args[7])
+		if err != nil {
+			return fmt.Errorf("create_route: maxOutPrice: %w", err)
+		}
+		isOfficial, err := store.DecodeScaleArgBytes[bool](args[8])
 		if err != nil {
 			return fmt.Errorf("create_route: isOfficial: %w", err)
 		}
-		_, err = m.CreateRoute(name, routeType, inPrice, cachedPrice, outPrice, isOfficial).UnWrap()
+		_, err = m.CreateRoute(name, routeType, minInPrice, maxInPrice, minCachedPrice, maxCachedPrice, minOutPrice, maxOutPrice, isOfficial).UnWrap()
 		return err
 	case [4]byte{0x5c, 0xf2, 0xae, 0x3a}:
 		if err := store.RequireArgLen(args, 1, "deactivate_model"); err != nil {
@@ -196,19 +247,6 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 		return m.DeleteRoute(routeID)
 	case [4]byte{0x53, 0xe3, 0x90, 0x03}:
 		return m.Init()
-	case [4]byte{0xff, 0x1f, 0x8c, 0xff}:
-		if err := store.RequireArgLen(args, 2, "join_route"); err != nil {
-			return err
-		}
-		modelID, err := store.DecodeScaleArgBytes[uint64](args[0])
-		if err != nil {
-			return fmt.Errorf("join_route: modelID: %w", err)
-		}
-		routeID, err := store.DecodeScaleArgBytes[uint64](args[1])
-		if err != nil {
-			return fmt.Errorf("join_route: routeID: %w", err)
-		}
-		return m.JoinRoute(modelID, routeID)
 	case [4]byte{0x64, 0x2d, 0x77, 0x3b}:
 		if err := store.RequireArgLen(args, 2, "leave_route"); err != nil {
 			return err
@@ -326,6 +364,19 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 			return fmt.Errorf("register_model: meta: %w", err)
 		}
 		return m.RegisterModel(name, upstreamName, inputModalities, contextLength, inPrice, cachedPrice, outPrice, providerType, uri, maxConcurrency, balance, thinking, meta)
+	case [4]byte{0x43, 0xee, 0xb2, 0xb1}:
+		if err := store.RequireArgLen(args, 2, "reject_route_application"); err != nil {
+			return err
+		}
+		applicationID, err := store.DecodeScaleArgBytes[uint64](args[0])
+		if err != nil {
+			return fmt.Errorf("reject_route_application: applicationID: %w", err)
+		}
+		reason, err := store.DecodeScaleArgBytes[string](args[1])
+		if err != nil {
+			return fmt.Errorf("reject_route_application: reason: %w", err)
+		}
+		return m.RejectRouteApplication(applicationID, reason)
 	case [4]byte{0x46, 0x7f, 0x5d, 0xb4}:
 		if err := store.RequireArgLen(args, 2, "report_model"); err != nil {
 			return err
@@ -533,7 +584,7 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 		}
 		return m.UpdateProvider(providerID, name, logoURL, description, modelIds, region, feeRate, priority, uptimeSLA)
 	case [4]byte{0x49, 0x09, 0x4f, 0xbd}:
-		if err := store.RequireArgLen(args, 6, "update_route"); err != nil {
+		if err := store.RequireArgLen(args, 9, "update_route"); err != nil {
 			return err
 		}
 		routeID, err := store.DecodeScaleArgBytes[uint64](args[0])
@@ -544,24 +595,36 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 		if err != nil {
 			return fmt.Errorf("update_route: name: %w", err)
 		}
-		inPrice, err := store.DecodeScaleArgBytes[uint64](args[2])
+		minInPrice, err := store.DecodeScaleArgBytes[uint64](args[2])
 		if err != nil {
-			return fmt.Errorf("update_route: inPrice: %w", err)
+			return fmt.Errorf("update_route: minInPrice: %w", err)
 		}
-		cachedPrice, err := store.DecodeScaleArgBytes[uint64](args[3])
+		maxInPrice, err := store.DecodeScaleArgBytes[uint64](args[3])
 		if err != nil {
-			return fmt.Errorf("update_route: cachedPrice: %w", err)
+			return fmt.Errorf("update_route: maxInPrice: %w", err)
 		}
-		outPrice, err := store.DecodeScaleArgBytes[uint64](args[4])
+		minCachedPrice, err := store.DecodeScaleArgBytes[uint64](args[4])
 		if err != nil {
-			return fmt.Errorf("update_route: outPrice: %w", err)
+			return fmt.Errorf("update_route: minCachedPrice: %w", err)
 		}
-		isActive, err := store.DecodeScaleArgBytes[bool](args[5])
+		maxCachedPrice, err := store.DecodeScaleArgBytes[uint64](args[5])
+		if err != nil {
+			return fmt.Errorf("update_route: maxCachedPrice: %w", err)
+		}
+		minOutPrice, err := store.DecodeScaleArgBytes[uint64](args[6])
+		if err != nil {
+			return fmt.Errorf("update_route: minOutPrice: %w", err)
+		}
+		maxOutPrice, err := store.DecodeScaleArgBytes[uint64](args[7])
+		if err != nil {
+			return fmt.Errorf("update_route: maxOutPrice: %w", err)
+		}
+		isActive, err := store.DecodeScaleArgBytes[bool](args[8])
 		if err != nil {
 			return fmt.Errorf("update_route: isActive: %w", err)
 		}
 		isActivep := &isActive
-		return m.UpdateRoute(routeID, name, inPrice, cachedPrice, outPrice, isActivep)
+		return m.UpdateRoute(routeID, name, minInPrice, maxInPrice, minCachedPrice, maxCachedPrice, minOutPrice, maxOutPrice, isActivep)
 	case [4]byte{0xc0, 0x5f, 0xd1, 0x80}:
 		if err := store.RequireArgLen(args, 1, "withdrawal_cancelled"); err != nil {
 			return err
@@ -669,6 +732,19 @@ func (q GatewayQuery) ExecQuery(call store.ContractCall) ([]byte, error) {
 		return store.ScaleEncode(out)
 	case [4]byte{0x05, 0xed, 0xba, 0xf5}:
 		out, err := q.GetModelCount()
+		if err != nil {
+			return nil, err
+		}
+		return store.ScaleEncode(out)
+	case [4]byte{0xae, 0xcc, 0xa1, 0xc4}:
+		if err := store.RequireArgLen(args, 1, "get_model_price_meta"); err != nil {
+			return nil, err
+		}
+		modelID, err := store.DecodeScaleArgBytes[uint64](args[0])
+		if err != nil {
+			return nil, fmt.Errorf("get_model_price_meta: modelID: %w", err)
+		}
+		out, err := q.GetModelPriceMeta(modelID)
 		if err != nil {
 			return nil, err
 		}
@@ -801,6 +877,19 @@ func (q GatewayQuery) ExecQuery(call store.ContractCall) ([]byte, error) {
 			return nil, fmt.Errorf("get_route: routeID: %w", err)
 		}
 		out, err := q.GetRoute(routeID)
+		if err != nil {
+			return nil, err
+		}
+		return store.ScaleEncode(out)
+	case [4]byte{0x9b, 0x58, 0x06, 0xcb}:
+		if err := store.RequireArgLen(args, 1, "get_route_application"); err != nil {
+			return nil, err
+		}
+		applicationID, err := store.DecodeScaleArgBytes[uint64](args[0])
+		if err != nil {
+			return nil, fmt.Errorf("get_route_application: applicationID: %w", err)
+		}
+		out, err := q.GetRouteApplication(applicationID)
 		if err != nil {
 			return nil, err
 		}
@@ -986,6 +1075,12 @@ func (q GatewayQuery) ExecQuery(call store.ContractCall) ([]byte, error) {
 			return nil, err
 		}
 		return store.ScaleEncode(out)
+	case [4]byte{0xd2, 0xe2, 0xc8, 0x83}:
+		out, err := q.ListPendingRouteApplications()
+		if err != nil {
+			return nil, err
+		}
+		return store.ScaleEncode(out)
 	case [4]byte{0xcd, 0x2e, 0xf8, 0x8d}:
 		if err := store.RequireArgLen(args, 1, "list_provider_models"); err != nil {
 			return nil, err
@@ -1012,6 +1107,32 @@ func (q GatewayQuery) ExecQuery(call store.ContractCall) ([]byte, error) {
 			return nil, fmt.Errorf("list_providers: limit: %w", err)
 		}
 		out, err := q.ListProviders(offset, limit)
+		if err != nil {
+			return nil, err
+		}
+		return store.ScaleEncode(out)
+	case [4]byte{0x51, 0x5f, 0xc2, 0x2a}:
+		if err := store.RequireArgLen(args, 1, "list_route_applications_by_model"); err != nil {
+			return nil, err
+		}
+		modelID, err := store.DecodeScaleArgBytes[uint64](args[0])
+		if err != nil {
+			return nil, fmt.Errorf("list_route_applications_by_model: modelID: %w", err)
+		}
+		out, err := q.ListRouteApplicationsByModel(modelID)
+		if err != nil {
+			return nil, err
+		}
+		return store.ScaleEncode(out)
+	case [4]byte{0x6f, 0x75, 0x13, 0x00}:
+		if err := store.RequireArgLen(args, 1, "list_route_applications_by_route"); err != nil {
+			return nil, err
+		}
+		routeID, err := store.DecodeScaleArgBytes[uint64](args[0])
+		if err != nil {
+			return nil, fmt.Errorf("list_route_applications_by_route: routeID: %w", err)
+		}
+		out, err := q.ListRouteApplicationsByRoute(routeID)
 		if err != nil {
 			return nil, err
 		}
@@ -1129,6 +1250,9 @@ func NewGateway(api store.ContractApi) *Gateway {
 		providerCredits:       &store.StoreMapping[uint64, uint64]{Namespace: "_contract_gateway", KeyPrefix: "provider_credit_"},
 		routes:                store.NewIndexedList[uint64, ModelRoute]("_contract_gateway", "routes_next_id", "routes_"),
 		modelByRoute:          &store.StoreMapping[uint64, uint64]{Namespace: "_contract_gateway", KeyPrefix: "model_by_route_"},
+		routeApplications:     store.NewIndexedList[uint64, RouteJoinApplication]("_contract_gateway", "route_applications_next_id", "route_applications_"),
+		routeSuspended:        &store.StoreMapping[uint64, uint64]{Namespace: "_contract_gateway", KeyPrefix: "route_suspended_"},
+		modelPriceMeta:        &store.StoreMapping[uint64, ModelPriceMeta]{Namespace: "_contract_gateway", KeyPrefix: "model_price_meta_"},
 		modelReports:          store.NewIndexedList[uint64, ModelReport]("_contract_gateway", "model_reports_next_id", "model_reports_"),
 		modelAudits:           store.NewIndexedList[uint64, ModelAudit]("_contract_gateway", "model_audits_next_id", "model_audits_"),
 		APIKeys:               store.NewIndexedStore[string, APIKeyInfo]("_contract_gateway", "api_key_"),
@@ -1153,6 +1277,7 @@ var MethodMap = map[[4]byte]string{
 	[4]byte{0xa9, 0x96, 0xd7, 0x48}: "get_model_audits",
 	[4]byte{0xb5, 0x1e, 0x55, 0x6b}: "get_model_by_name",
 	[4]byte{0x05, 0xed, 0xba, 0xf5}: "get_model_count",
+	[4]byte{0xae, 0xcc, 0xa1, 0xc4}: "get_model_price_meta",
 	[4]byte{0x54, 0x6c, 0x35, 0xdd}: "get_model_reports",
 	[4]byte{0xa1, 0x11, 0x9c, 0x12}: "get_models",
 	[4]byte{0x59, 0xd9, 0x42, 0x4a}: "get_models_by_provider",
@@ -1163,6 +1288,7 @@ var MethodMap = map[[4]byte]string{
 	[4]byte{0xad, 0x4c, 0x38, 0xcd}: "get_provider_credit",
 	[4]byte{0xc8, 0x9f, 0x2f, 0x8f}: "get_recharge_history",
 	[4]byte{0x4c, 0x86, 0x9f, 0xc8}: "get_route",
+	[4]byte{0x9b, 0x58, 0x06, 0xcb}: "get_route_application",
 	[4]byte{0x8f, 0x22, 0xff, 0x1f}: "get_route_by_name",
 	[4]byte{0x74, 0xd5, 0x99, 0xfb}: "get_settlement_history",
 	[4]byte{0xab, 0xd1, 0x62, 0x82}: "get_transfer_history",
@@ -1172,8 +1298,11 @@ var MethodMap = map[[4]byte]string{
 	[4]byte{0xbd, 0x24, 0x20, 0x9b}: "list_active_providers",
 	[4]byte{0x9f, 0xd4, 0x88, 0x0b}: "list_active_routes_by_type",
 	[4]byte{0xc1, 0x51, 0x1f, 0xbf}: "list_models",
+	[4]byte{0xd2, 0xe2, 0xc8, 0x83}: "list_pending_route_applications",
 	[4]byte{0xcd, 0x2e, 0xf8, 0x8d}: "list_provider_models",
 	[4]byte{0x36, 0xe0, 0x90, 0x37}: "list_providers",
+	[4]byte{0x51, 0x5f, 0xc2, 0x2a}: "list_route_applications_by_model",
+	[4]byte{0x6f, 0x75, 0x13, 0x00}: "list_route_applications_by_route",
 	[4]byte{0x61, 0x22, 0x78, 0xf9}: "list_routes",
 	[4]byte{0xc5, 0x33, 0xa8, 0x4f}: "lookup_a_p_i_key",
 	[4]byte{0x60, 0xd0, 0x0c, 0x96}: "query_models",

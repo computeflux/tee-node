@@ -196,12 +196,12 @@ func (r *queryResolver) Models(ctx context.Context, keyword *string, minContext 
 			continue
 		}
 
-		// 路由在索引层不支持价格范围，这里按 inPrice 在内存中补一道价格过滤。
-		if minPrice != nil && d.InPrice < uint64(*minPrice) {
+		// 路由不再有固定价格：按输入价格区间与查询窗口是否相交做内存过滤。
+		if minPrice != nil && d.MaxInPrice < uint64(*minPrice) {
 			continue
 		}
 
-		if maxPrice != nil && d.InPrice > uint64(*maxPrice) {
+		if maxPrice != nil && d.MinInPrice > uint64(*maxPrice) {
 			continue
 		}
 
@@ -235,16 +235,19 @@ func (r *queryResolver) Models(ctx context.Context, keyword *string, minContext 
 			item: &model.ModelInfoWithProvider{
 				ID: int(route.ID),
 				Route: &model.RouteInfo{
-					ID:          int(route.ID),
-					Name:        d.Name,
-					RouteType:   int(d.RouteType),
-					InPrice:     int(d.InPrice),
-					OutPrice:    int(d.OutPrice),
-					CachedPrice: int(d.CachedPrice),
-					ModelIds:    modelIds,
-					IsActive:    d.IsActive,
-					IsOfficial:  d.IsOfficial,
-					CreatedAt:   int(d.CreatedAt),
+					ID:             int(route.ID),
+					Name:           d.Name,
+					RouteType:      int(d.RouteType),
+					MinInPrice:     int(d.MinInPrice),
+					MaxInPrice:     int(d.MaxInPrice),
+					MinCachedPrice: int(d.MinCachedPrice),
+					MaxCachedPrice: int(d.MaxCachedPrice),
+					MinOutPrice:    int(d.MinOutPrice),
+					MaxOutPrice:    int(d.MaxOutPrice),
+					ModelIds:       modelIds,
+					IsActive:       d.IsActive,
+					IsOfficial:     d.IsOfficial,
+					CreatedAt:      int(d.CreatedAt),
 				},
 			},
 		})

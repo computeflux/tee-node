@@ -37,9 +37,13 @@ type RouteInfo {
   id: Int!
   name: String!
   routeType: Int!
-  inPrice: Int!
-  outPrice: Int!
-  cachedPrice: Int!
+  """价格区间（准入约束）：路由不设固定价格，模型（供应商）价格须落在区间内"""
+  minInPrice: Int!
+  maxInPrice: Int!
+  minCachedPrice: Int!
+  maxCachedPrice: Int!
+  minOutPrice: Int!
+  maxOutPrice: Int!
   modelIds: [Int!]!
   isActive: Boolean!
   isOfficial: Boolean!

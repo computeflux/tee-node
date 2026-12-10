@@ -298,16 +298,19 @@ type ComplexityRoot struct {
 	}
 
 	RouteInfo struct {
-		CachedPrice func(childComplexity int) int
-		CreatedAt   func(childComplexity int) int
-		ID          func(childComplexity int) int
-		InPrice     func(childComplexity int) int
-		IsActive    func(childComplexity int) int
-		IsOfficial  func(childComplexity int) int
-		ModelIds    func(childComplexity int) int
-		Name        func(childComplexity int) int
-		OutPrice    func(childComplexity int) int
-		RouteType   func(childComplexity int) int
+		CreatedAt      func(childComplexity int) int
+		ID             func(childComplexity int) int
+		IsActive       func(childComplexity int) int
+		IsOfficial     func(childComplexity int) int
+		MaxCachedPrice func(childComplexity int) int
+		MaxInPrice     func(childComplexity int) int
+		MaxOutPrice    func(childComplexity int) int
+		MinCachedPrice func(childComplexity int) int
+		MinInPrice     func(childComplexity int) int
+		MinOutPrice    func(childComplexity int) int
+		ModelIds       func(childComplexity int) int
+		Name           func(childComplexity int) int
+		RouteType      func(childComplexity int) int
 	}
 
 	SecretEnv struct {
@@ -1837,13 +1840,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.RecoveryResult.Token(childComplexity), true
 
-	case "RouteInfo.cachedPrice":
-		if e.complexity.RouteInfo.CachedPrice == nil {
-			break
-		}
-
-		return e.complexity.RouteInfo.CachedPrice(childComplexity), true
-
 	case "RouteInfo.createdAt":
 		if e.complexity.RouteInfo.CreatedAt == nil {
 			break
@@ -1857,13 +1853,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.RouteInfo.ID(childComplexity), true
-
-	case "RouteInfo.inPrice":
-		if e.complexity.RouteInfo.InPrice == nil {
-			break
-		}
-
-		return e.complexity.RouteInfo.InPrice(childComplexity), true
 
 	case "RouteInfo.isActive":
 		if e.complexity.RouteInfo.IsActive == nil {
@@ -1879,6 +1868,48 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.RouteInfo.IsOfficial(childComplexity), true
 
+	case "RouteInfo.maxCachedPrice":
+		if e.complexity.RouteInfo.MaxCachedPrice == nil {
+			break
+		}
+
+		return e.complexity.RouteInfo.MaxCachedPrice(childComplexity), true
+
+	case "RouteInfo.maxInPrice":
+		if e.complexity.RouteInfo.MaxInPrice == nil {
+			break
+		}
+
+		return e.complexity.RouteInfo.MaxInPrice(childComplexity), true
+
+	case "RouteInfo.maxOutPrice":
+		if e.complexity.RouteInfo.MaxOutPrice == nil {
+			break
+		}
+
+		return e.complexity.RouteInfo.MaxOutPrice(childComplexity), true
+
+	case "RouteInfo.minCachedPrice":
+		if e.complexity.RouteInfo.MinCachedPrice == nil {
+			break
+		}
+
+		return e.complexity.RouteInfo.MinCachedPrice(childComplexity), true
+
+	case "RouteInfo.minInPrice":
+		if e.complexity.RouteInfo.MinInPrice == nil {
+			break
+		}
+
+		return e.complexity.RouteInfo.MinInPrice(childComplexity), true
+
+	case "RouteInfo.minOutPrice":
+		if e.complexity.RouteInfo.MinOutPrice == nil {
+			break
+		}
+
+		return e.complexity.RouteInfo.MinOutPrice(childComplexity), true
+
 	case "RouteInfo.modelIds":
 		if e.complexity.RouteInfo.ModelIds == nil {
 			break
@@ -1892,13 +1923,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.RouteInfo.Name(childComplexity), true
-
-	case "RouteInfo.outPrice":
-		if e.complexity.RouteInfo.OutPrice == nil {
-			break
-		}
-
-		return e.complexity.RouteInfo.OutPrice(childComplexity), true
 
 	case "RouteInfo.routeType":
 		if e.complexity.RouteInfo.RouteType == nil {
@@ -9519,12 +9543,18 @@ func (ec *executionContext) fieldContext_ModelInfoWithProvider_route(_ context.C
 				return ec.fieldContext_RouteInfo_name(ctx, field)
 			case "routeType":
 				return ec.fieldContext_RouteInfo_routeType(ctx, field)
-			case "inPrice":
-				return ec.fieldContext_RouteInfo_inPrice(ctx, field)
-			case "outPrice":
-				return ec.fieldContext_RouteInfo_outPrice(ctx, field)
-			case "cachedPrice":
-				return ec.fieldContext_RouteInfo_cachedPrice(ctx, field)
+			case "minInPrice":
+				return ec.fieldContext_RouteInfo_minInPrice(ctx, field)
+			case "maxInPrice":
+				return ec.fieldContext_RouteInfo_maxInPrice(ctx, field)
+			case "minCachedPrice":
+				return ec.fieldContext_RouteInfo_minCachedPrice(ctx, field)
+			case "maxCachedPrice":
+				return ec.fieldContext_RouteInfo_maxCachedPrice(ctx, field)
+			case "minOutPrice":
+				return ec.fieldContext_RouteInfo_minOutPrice(ctx, field)
+			case "maxOutPrice":
+				return ec.fieldContext_RouteInfo_maxOutPrice(ctx, field)
 			case "modelIds":
 				return ec.fieldContext_RouteInfo_modelIds(ctx, field)
 			case "isActive":
@@ -13562,8 +13592,8 @@ func (ec *executionContext) fieldContext_RouteInfo_routeType(_ context.Context, 
 	return fc, nil
 }
 
-func (ec *executionContext) _RouteInfo_inPrice(ctx context.Context, field graphql.CollectedField, obj *model.RouteInfo) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_RouteInfo_inPrice(ctx, field)
+func (ec *executionContext) _RouteInfo_minInPrice(ctx context.Context, field graphql.CollectedField, obj *model.RouteInfo) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_RouteInfo_minInPrice(ctx, field)
 	if err != nil {
 		return graphql.Null
 	}
@@ -13576,7 +13606,7 @@ func (ec *executionContext) _RouteInfo_inPrice(ctx context.Context, field graphq
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return obj.InPrice, nil
+		return obj.MinInPrice, nil
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -13593,7 +13623,7 @@ func (ec *executionContext) _RouteInfo_inPrice(ctx context.Context, field graphq
 	return ec.marshalNInt2int(ctx, field.Selections, res)
 }
 
-func (ec *executionContext) fieldContext_RouteInfo_inPrice(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_RouteInfo_minInPrice(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "RouteInfo",
 		Field:      field,
@@ -13606,8 +13636,8 @@ func (ec *executionContext) fieldContext_RouteInfo_inPrice(_ context.Context, fi
 	return fc, nil
 }
 
-func (ec *executionContext) _RouteInfo_outPrice(ctx context.Context, field graphql.CollectedField, obj *model.RouteInfo) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_RouteInfo_outPrice(ctx, field)
+func (ec *executionContext) _RouteInfo_maxInPrice(ctx context.Context, field graphql.CollectedField, obj *model.RouteInfo) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_RouteInfo_maxInPrice(ctx, field)
 	if err != nil {
 		return graphql.Null
 	}
@@ -13620,7 +13650,7 @@ func (ec *executionContext) _RouteInfo_outPrice(ctx context.Context, field graph
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return obj.OutPrice, nil
+		return obj.MaxInPrice, nil
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -13637,7 +13667,7 @@ func (ec *executionContext) _RouteInfo_outPrice(ctx context.Context, field graph
 	return ec.marshalNInt2int(ctx, field.Selections, res)
 }
 
-func (ec *executionContext) fieldContext_RouteInfo_outPrice(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_RouteInfo_maxInPrice(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "RouteInfo",
 		Field:      field,
@@ -13650,8 +13680,8 @@ func (ec *executionContext) fieldContext_RouteInfo_outPrice(_ context.Context, f
 	return fc, nil
 }
 
-func (ec *executionContext) _RouteInfo_cachedPrice(ctx context.Context, field graphql.CollectedField, obj *model.RouteInfo) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_RouteInfo_cachedPrice(ctx, field)
+func (ec *executionContext) _RouteInfo_minCachedPrice(ctx context.Context, field graphql.CollectedField, obj *model.RouteInfo) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_RouteInfo_minCachedPrice(ctx, field)
 	if err != nil {
 		return graphql.Null
 	}
@@ -13664,7 +13694,7 @@ func (ec *executionContext) _RouteInfo_cachedPrice(ctx context.Context, field gr
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return obj.CachedPrice, nil
+		return obj.MinCachedPrice, nil
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -13681,7 +13711,139 @@ func (ec *executionContext) _RouteInfo_cachedPrice(ctx context.Context, field gr
 	return ec.marshalNInt2int(ctx, field.Selections, res)
 }
 
-func (ec *executionContext) fieldContext_RouteInfo_cachedPrice(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_RouteInfo_minCachedPrice(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RouteInfo",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RouteInfo_maxCachedPrice(ctx context.Context, field graphql.CollectedField, obj *model.RouteInfo) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_RouteInfo_maxCachedPrice(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.MaxCachedPrice, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_RouteInfo_maxCachedPrice(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RouteInfo",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RouteInfo_minOutPrice(ctx context.Context, field graphql.CollectedField, obj *model.RouteInfo) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_RouteInfo_minOutPrice(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.MinOutPrice, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_RouteInfo_minOutPrice(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RouteInfo",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RouteInfo_maxOutPrice(ctx context.Context, field graphql.CollectedField, obj *model.RouteInfo) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_RouteInfo_maxOutPrice(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.MaxOutPrice, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_RouteInfo_maxOutPrice(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "RouteInfo",
 		Field:      field,
@@ -19770,18 +19932,33 @@ func (ec *executionContext) _RouteInfo(ctx context.Context, sel ast.SelectionSet
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "inPrice":
-			out.Values[i] = ec._RouteInfo_inPrice(ctx, field, obj)
+		case "minInPrice":
+			out.Values[i] = ec._RouteInfo_minInPrice(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "outPrice":
-			out.Values[i] = ec._RouteInfo_outPrice(ctx, field, obj)
+		case "maxInPrice":
+			out.Values[i] = ec._RouteInfo_maxInPrice(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "cachedPrice":
-			out.Values[i] = ec._RouteInfo_cachedPrice(ctx, field, obj)
+		case "minCachedPrice":
+			out.Values[i] = ec._RouteInfo_minCachedPrice(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "maxCachedPrice":
+			out.Values[i] = ec._RouteInfo_maxCachedPrice(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "minOutPrice":
+			out.Values[i] = ec._RouteInfo_minOutPrice(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "maxOutPrice":
+			out.Values[i] = ec._RouteInfo_maxOutPrice(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

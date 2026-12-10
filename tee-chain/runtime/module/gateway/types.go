@@ -42,19 +42,31 @@ const (
 )
 
 // ── Route ────────────────────────────────────────────────
+// ── Route ────────────────────────────────────────────────
 
-// ModelRoute 模型路由：将同类型模型组合为一个路由入口，统一定价和负载均衡。
+// ModelRoute 模型路由：将同类型模型组合为一个路由入口，统一准入与负载均衡。
+//
+// 定价模式（2026-12 调整）：路由不再持有固定价格，只维护**价格区间**作为准入
+// 约束——模型（供应商）价格必须落在区间内才允许进入路由；路由内模型的展示与
+// 结算价格一律取模型自身（供应商）价格。模型调价越界会被自动摘除，价格回到
+// 区间内自动恢复（见 router.go / model.go）。
 // scale-codec-gen:generate
 type ModelRoute struct {
-	Name        string   `json:"name" idx:"exact"`
-	RouteType   uint16   `json:"routeType" idx:"exact"` // 路由类型：个人/节点/隐私
-	InPrice     uint64   `json:"inPrice"   idx:"range"`
-	CachedPrice uint64   `json:"cachedPrice"`
-	OutPrice    uint64   `json:"outPrice"`
-	ModelIds    []uint64 `json:"modelIds"` // 路由内的模型 ID 列表
-	IsActive    bool     `json:"isActive" idx:"exact"`
-	IsOfficial  bool     `json:"isOfficial"` // 官方路由，协议锁定不可删除
-	CreatedAt   uint64   `json:"createdAt"`
+	Name      string `json:"name" idx:"exact"`
+	RouteType uint16 `json:"routeType" idx:"exact"` // 路由类型：个人/节点/隐私
+
+	// 价格区间（准入约束，单位与模型价格一致：token/1M tokens）
+	MinInPrice     uint64 `json:"minInPrice"`
+	MaxInPrice     uint64 `json:"maxInPrice"`
+	MinCachedPrice uint64 `json:"minCachedPrice"`
+	MaxCachedPrice uint64 `json:"maxCachedPrice"`
+	MinOutPrice    uint64 `json:"minOutPrice"`
+	MaxOutPrice    uint64 `json:"maxOutPrice"`
+
+	ModelIds   []uint64 `json:"modelIds"` // 路由内的模型 ID 列表
+	IsActive   bool     `json:"isActive" idx:"exact"`
+	IsOfficial bool     `json:"isOfficial"` // 官方路由，协议锁定不可删除
+	CreatedAt  uint64   `json:"createdAt"`
 }
 
 // ModelRouteWithID 是路由带 ID 的查询结果。
@@ -62,6 +74,64 @@ type ModelRoute struct {
 type ModelRouteWithID struct {
 	ID   uint64     `json:"id"`
 	Data ModelRoute `json:"data"`
+}
+
+// ── Route 准入申请 ───────────────────────────────────────
+
+// RouteJoinStatus 路由准入申请状态
+type RouteJoinStatus uint8
+
+const (
+	RouteJoinPending  RouteJoinStatus = 0 // 待审批
+	RouteJoinApproved RouteJoinStatus = 1 // 已通过（模型已入路由）
+	RouteJoinRejected RouteJoinStatus = 2 // 已拒绝
+)
+
+// RouteJoinApplication 用户申请加入路由的记录（审批制；管理员直接拉入也会落一条
+// Approved 记录，保证准入全程可追溯）。
+// scale-codec-gen:generate
+type RouteJoinApplication struct {
+	ModelID   uint64          `json:"modelId" idx:"exact"`
+	RouteID   uint64          `json:"routeId" idx:"exact"`
+	Applicant store.UniAddr   `json:"applicant"` // 申请人（模型 Owner）
+	Status    RouteJoinStatus `json:"status" idx:"exact"`
+	Reason    string          `json:"reason"`  // 申请理由 / 拒绝理由
+	Handler   store.UniAddr   `json:"handler"` // 审批人（系统账户）
+	CreatedAt uint64          `json:"createdAt"`
+	HandledAt uint64          `json:"handledAt"` // 审批时间（未审批为 0）
+}
+
+// RouteJoinApplicationWithID 是准入申请带 ID 的查询结果（审批/拒绝需要 ID 定位）。
+// scale-codec-gen:generate
+type RouteJoinApplicationWithID struct {
+	ID   uint64               `json:"id"`
+	Data RouteJoinApplication `json:"data"`
+}
+
+// ── 价格来源标注 ─────────────────────────────────────────
+
+// ModelPriceMeta 模型价格来源与更新时间标注。独立 store 存储（不改 ModelInfoV2
+// 结构，避免存量数据无法解码）。价格源不可用时查询侧降级：无记录 → 回落
+// 「chain（链上注册价）」+ 模型 CreatedAt（见 ResolvePriceMeta）。
+// scale-codec-gen:generate
+type ModelPriceMeta struct {
+	Source    string `json:"source"`    // 价格来源："supplier" = 供应商链上定价
+	UpdatedAt uint64 `json:"updatedAt"` // 最近一次价格更新时间（区块时间）
+}
+
+// PriceSourceSupplier 供应商定价来源标识。
+const PriceSourceSupplier = "supplier"
+
+// PriceSourceChain 降级来源标识：价格源不可用时回落为链上注册价。
+const PriceSourceChain = "chain"
+
+// ResolvePriceMeta 价格来源降级策略：meta 为 nil（价格源不可用/未标注）时，
+// 回落为链上注册价 + 模型创建时间，保证前端始终能展示价格来源与更新时间。
+func ResolvePriceMeta(meta *ModelPriceMeta, model ModelInfoV2) ModelPriceMeta {
+	if meta != nil && meta.Source != "" {
+		return *meta
+	}
+	return ModelPriceMeta{Source: PriceSourceChain, UpdatedAt: model.CreatedAt}
 }
 
 // ── Model ────────────────────────────────────────────────
@@ -218,7 +288,7 @@ type Settlement struct {
 }
 
 // Settlement 单笔结算记录。
-// RouteID 为 Some 时按路由价格结算且不更新 Provider 信誉；为 None 时按模型价格结算。
+// 结算价格一律取模型（供应商）价格；RouteID 为 Some 时仅作追溯，且不更新 Provider 信誉。
 // scale-codec-gen:generate
 type SettlementWithRoute struct {
 	User        store.UniAddr        `json:"user"`

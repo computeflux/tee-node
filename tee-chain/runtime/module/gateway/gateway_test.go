@@ -203,11 +203,11 @@ func TestGateway_CloseProvider_RemovesModelsFromRoutes(t *testing.T) {
 
 	// 建路由并加入模型 0
 	rt.System = true
-	routeRes := m.CreateRoute("miningpool/close-test", MiningPoolRoute, 1_000_000, 500_000, 2_000_000, true)
+	routeRes := m.CreateRoute("miningpool/close-test", MiningPoolRoute, 0, 1_000_000, 0, 500_000, 0, 2_000_000, true)
 	require.True(t, routeRes.IsOk())
 	routeID, err := routeRes.UnWrap()
 	require.NoError(t, err)
-	require.NoError(t, m.JoinRoute(0, routeID))
+	require.NoError(t, m.AdminAddModelToRoute(0, routeID))
 	rt.System = false
 
 	route, err := q.GetRoute(routeID)
@@ -852,22 +852,22 @@ func TestGateway_SettleUsageWithRoute_Success(t *testing.T) {
 
 	// Create route with different prices and join model 0
 	rt.System = true
-	routeRes := m.CreateRoute("miningpool/test", MiningPoolRoute, 2_000_000, 1_000_000, 4_000_000, true)
+	routeRes := m.CreateRoute("miningpool/test", MiningPoolRoute, 0, 2_000_000, 0, 1_000_000, 0, 4_000_000, true)
 	require.True(t, routeRes.IsOk())
 	routeID, err := routeRes.UnWrap()
 	require.NoError(t, err)
-	require.NoError(t, m.JoinRoute(0, routeID))
+	require.NoError(t, m.AdminAddModelToRoute(0, routeID))
 	rt.System = false
 
 	user := store.UniAddr{T: 1, V: []byte{0xAB}}
 	rt.System = true
-	require.NoError(t, m.Recharge(user, 1_000_000, testChainID, 1))
+	require.NoError(t, m.Recharge(user, 1_000_000, testChainID, 2)) // nonce 全局递增：seedProvider 已用 1
 	rt.System = false
 
 	// Settle by node (T == 0)
 	rt.Caller.T = 0
 
-	// Route pricing: in=1000, out=500 → cost = (1000*2000000 + 500*4000000) / 1000000 = 4000
+	// 供应商定价（模型价格 in=1M, out=2M）：cost = (1000*1000000 + 500*2000000) / 1000000 = 2000
 	err = m.SettleUsageWithRoute([]SettlementWithRoute{
 		{
 			User:       user,
@@ -881,6 +881,11 @@ func TestGateway_SettleUsageWithRoute_Success(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
+
+	// 结算按供应商（模型）价格精确扣费：1_000_000 - 2000
+	creditNow, err := q.GetCredit(user)
+	require.NoError(t, err)
+	assert.Equal(t, int64(998_000), creditNow)
 
 	// User credit decreased
 	credit, err := q.GetCredit(user)
@@ -969,7 +974,7 @@ func TestGateway_Withdraw_InsufficientCredit(t *testing.T) {
 
 // ── Route Tests ──────────────────────────────────────────
 
-func TestGateway_JoinRoute_OnlyOwner(t *testing.T) {
+func TestGateway_ApplyJoinRoute_OnlyOwner(t *testing.T) {
 	gw, rt := newTestGateway()
 	m := GatewayMutation{*gw}
 	q := GatewayQuery{*gw}
@@ -986,18 +991,19 @@ func TestGateway_JoinRoute_OnlyOwner(t *testing.T) {
 
 	// CreateRoute requires system caller.
 	rt.System = true
-	_, _ = m.CreateRoute("dummy", MiningPoolRoute, 0, 0, 0, false).UnWrap()
-	routeRes := m.CreateRoute("MiningPool", MiningPoolRoute, 0, 0, 0, false)
+	_, _ = m.CreateRoute("dummy", MiningPoolRoute, 0, 0, 0, 0, 0, 0, false).UnWrap()
+	routeRes := m.CreateRoute("MiningPool", MiningPoolRoute, 0, 10, 0, 10, 0, 10, false)
 	rt.System = false
 	routeID, err := routeRes.UnWrap()
 	require.NoError(t, err)
 	require.NotZero(t, routeID)
 
-	require.NoError(t, m.JoinRoute(modelID, routeID))
+	// 模型 Owner 提交申请（取代旧的自助加入）
+	require.NoError(t, m.ApplyJoinRoute(modelID, routeID, "want in route"))
 
-	// other caller cannot join
+	// 其他调用者不能替 Owner 申请
 	rt.Caller = store.UniAddr{T: 1, V: []byte{0x02}}
-	err = m.JoinRoute(modelID, routeID)
+	err = m.ApplyJoinRoute(modelID, routeID, "x")
 	assert.ErrorContains(t, err, "only model owner")
 }
 
@@ -1018,14 +1024,17 @@ func TestGateway_LeaveRoute_OnlyOwner(t *testing.T) {
 
 	// CreateRoute requires system caller.
 	rt.System = true
-	_, _ = m.CreateRoute("dummy", MiningPoolRoute, 0, 0, 0, false).UnWrap()
-	routeRes := m.CreateRoute("MiningPool", MiningPoolRoute, 0, 0, 0, false)
+	_, _ = m.CreateRoute("dummy", MiningPoolRoute, 0, 0, 0, 0, 0, 0, false).UnWrap()
+	routeRes := m.CreateRoute("MiningPool", MiningPoolRoute, 0, 10, 0, 10, 0, 10, false)
 	rt.System = false
 	routeID, err := routeRes.UnWrap()
 	require.NoError(t, err)
 	require.NotZero(t, routeID)
 
-	require.NoError(t, m.JoinRoute(modelID, routeID))
+	// 管理员直接拉入（审批制下 Owner 无法自助加入）
+	rt.System = true
+	require.NoError(t, m.AdminAddModelToRoute(modelID, routeID))
+	rt.System = false
 
 	// other caller cannot leave
 	rt.Caller = store.UniAddr{T: 1, V: []byte{0x02}}
@@ -1036,8 +1045,7 @@ func TestGateway_LeaveRoute_OnlyOwner(t *testing.T) {
 	rt.Caller = store.UniAddr{T: 1, V: []byte{0x01}}
 	require.NoError(t, m.LeaveRoute(modelID, routeID))
 }
-
-func TestGateway_JoinRoute_ModelIds(t *testing.T) {
+func TestGateway_AdminAddModelToRoute_ModelIds(t *testing.T) {
 	gw, rt := newTestGateway()
 	m := GatewayMutation{*gw}
 	q := GatewayQuery{*gw}
@@ -1056,14 +1064,14 @@ func TestGateway_JoinRoute_ModelIds(t *testing.T) {
 
 	// CreateRoute requires system caller.
 	rt.System = true
-	routeRes := m.CreateRoute("MultiModelRoute", MiningPoolRoute, 0, 0, 0, false)
+	routeRes := m.CreateRoute("MultiModelRoute", MiningPoolRoute, 0, 10, 0, 10, 0, 10, false)
 	routeID, err := routeRes.UnWrap()
 	require.NoError(t, err)
-	rt.System = false
 
 	for _, model := range models {
-		require.NoError(t, m.JoinRoute(model.ID, routeID))
+		require.NoError(t, m.AdminAddModelToRoute(model.ID, routeID))
 	}
+	rt.System = false
 
 	route, err := q.GetRoute(routeID)
 	require.NoError(t, err)
@@ -1083,8 +1091,7 @@ func TestGateway_JoinRoute_ModelIds(t *testing.T) {
 	require.Len(t, routes[0].Data.ModelIds, 3)
 	assert.ElementsMatch(t, []uint64{0, 1, 2}, routes[0].Data.ModelIds)
 }
-
-func TestGateway_JoinRoute_PersonalToEdge(t *testing.T) {
+func TestGateway_AdminAddModelToRoute_PersonalToEdge(t *testing.T) {
 	gw, rt := newTestGateway()
 	m := GatewayMutation{*gw}
 	q := GatewayQuery{*gw}
@@ -1100,12 +1107,11 @@ func TestGateway_JoinRoute_PersonalToEdge(t *testing.T) {
 	modelID := models[0].ID
 
 	rt.System = true
-	routeRes := m.CreateRoute("EdgePool", EdgeRoute, 0, 0, 0, false)
+	routeRes := m.CreateRoute("EdgePool", EdgeRoute, 0, 10, 0, 10, 0, 10, false)
 	routeID, err := routeRes.UnWrap()
 	require.NoError(t, err)
+	require.NoError(t, m.AdminAddModelToRoute(modelID, routeID))
 	rt.System = false
-
-	require.NoError(t, m.JoinRoute(modelID, routeID))
 
 	route, err := q.GetRoute(routeID)
 	require.NoError(t, err)
@@ -1114,7 +1120,7 @@ func TestGateway_JoinRoute_PersonalToEdge(t *testing.T) {
 	assert.Equal(t, uint64(0), route.ModelIds[0])
 }
 
-func TestGateway_JoinRoute_MismatchedTypeFails(t *testing.T) {
+func TestGateway_ApplyJoinRoute_MismatchedTypeFails(t *testing.T) {
 	gw, rt := newTestGateway()
 	m := GatewayMutation{*gw}
 	q := GatewayQuery{*gw}
@@ -1130,12 +1136,12 @@ func TestGateway_JoinRoute_MismatchedTypeFails(t *testing.T) {
 	modelID := models[0].ID
 
 	rt.System = true
-	routeRes := m.CreateRoute("EdgePool", EdgeRoute, 0, 0, 0, false)
+	routeRes := m.CreateRoute("EdgePool", EdgeRoute, 0, 10, 0, 10, 0, 10, false)
 	routeID, err := routeRes.UnWrap()
 	require.NoError(t, err)
 	rt.System = false
 
-	err = m.JoinRoute(modelID, routeID)
+	err = m.ApplyJoinRoute(modelID, routeID, "x")
 	assert.ErrorContains(t, err, "does not match route type")
 }
 

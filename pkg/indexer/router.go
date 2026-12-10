@@ -76,14 +76,17 @@ func (g *GatewayRouterIndex) BuildFromRoutes(routes []cgateway.ModelRouteWithID)
 		newRoutes[docID] = r
 
 		doc := map[string]any{
-			"name":        r.Data.Name,
-			"routeType":   r.Data.RouteType,
-			"inPrice":     r.Data.InPrice,
-			"cachedPrice": r.Data.CachedPrice,
-			"outPrice":    r.Data.OutPrice,
-			"isActive":    boolToNum(r.Data.IsActive),
-			"isOfficial":  boolToNum(r.Data.IsOfficial),
-			"createdAt":   r.Data.CreatedAt,
+			"name":           r.Data.Name,
+			"routeType":      r.Data.RouteType,
+			"minInPrice":     r.Data.MinInPrice,
+			"maxInPrice":     r.Data.MaxInPrice,
+			"minCachedPrice": r.Data.MinCachedPrice,
+			"maxCachedPrice": r.Data.MaxCachedPrice,
+			"minOutPrice":    r.Data.MinOutPrice,
+			"maxOutPrice":    r.Data.MaxOutPrice,
+			"isActive":       boolToNum(r.Data.IsActive),
+			"isOfficial":     boolToNum(r.Data.IsOfficial),
+			"createdAt":      r.Data.CreatedAt,
 		}
 		if err := newIndex.Index(docID, doc); err != nil {
 			_ = newIndex.Close()
@@ -173,9 +176,12 @@ func (g *GatewayRouterIndex) buildDocumentMapping() *mapping.DocumentMapping {
 	dm.AddFieldMappingsAt("name", nameFM)
 
 	dm.AddFieldMappingsAt("routeType", bleve.NewNumericFieldMapping())
-	dm.AddFieldMappingsAt("inPrice", bleve.NewNumericFieldMapping())
-	dm.AddFieldMappingsAt("cachedPrice", bleve.NewNumericFieldMapping())
-	dm.AddFieldMappingsAt("outPrice", bleve.NewNumericFieldMapping())
+	dm.AddFieldMappingsAt("minInPrice", bleve.NewNumericFieldMapping())
+	dm.AddFieldMappingsAt("maxInPrice", bleve.NewNumericFieldMapping())
+	dm.AddFieldMappingsAt("minCachedPrice", bleve.NewNumericFieldMapping())
+	dm.AddFieldMappingsAt("maxCachedPrice", bleve.NewNumericFieldMapping())
+	dm.AddFieldMappingsAt("minOutPrice", bleve.NewNumericFieldMapping())
+	dm.AddFieldMappingsAt("maxOutPrice", bleve.NewNumericFieldMapping())
 	dm.AddFieldMappingsAt("isActive", bleve.NewNumericFieldMapping())
 	dm.AddFieldMappingsAt("isOfficial", bleve.NewNumericFieldMapping())
 	dm.AddFieldMappingsAt("createdAt", bleve.NewNumericFieldMapping())

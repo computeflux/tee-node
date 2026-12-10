@@ -13,15 +13,18 @@ func sampleRoute(id uint64, name string, routeType uint16, isActive, isOfficial 
 	return cgateway.ModelRouteWithID{
 		ID: id,
 		Data: cgateway.ModelRoute{
-			Name:        name,
-			RouteType:   routeType,
-			InPrice:     100,
-			CachedPrice: 50,
-			OutPrice:    200,
-			ModelIds:    []uint64{},
-			IsActive:    isActive,
-			IsOfficial:  isOfficial,
-			CreatedAt:   0,
+			Name:           name,
+			RouteType:      routeType,
+			MinInPrice:     100,
+			MaxInPrice:     100,
+			MinCachedPrice: 50,
+			MaxCachedPrice: 50,
+			MinOutPrice:    200,
+			MaxOutPrice:    200,
+			ModelIds:       []uint64{},
+			IsActive:       isActive,
+			IsOfficial:     isOfficial,
+			CreatedAt:      0,
 		},
 	}
 }

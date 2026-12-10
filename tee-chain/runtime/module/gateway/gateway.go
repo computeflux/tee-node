@@ -34,18 +34,21 @@ var (
 type Gateway struct {
 	api store.ContractApi
 
-	credits         *store.StoreMapping[store.UniAddr, uint64] `store:"keyPfx:credits"`
-	credit_useds    *store.StoreMapping[store.UniAddr, uint64] `store:"keyPfx:credit_useds"`
-	modelsV2        *store.IndexedList[uint64, ModelInfoV2]    `store:"keyPfx:models"`
-	providers       *store.IndexedList[uint64, ProviderInfo]   `store:"keyPfx:providers"`
-	providerByOwner *store.StoreMapping[store.UniAddr, uint64] `store:"keyPfx:provider_by_owner"` // owner → providerID（一人一 provider）
-	providerCredits *store.StoreMapping[uint64, uint64]        `store:"keyPfx:provider_credit"`   // providerID → accumulated credits
-	routes          *store.IndexedList[uint64, ModelRoute]     `store:"keyPfx:routes"`            // 模型路由
-	modelByRoute    *store.StoreMapping[uint64, uint64]        `store:"keyPfx:model_by_route"`    // routeID → modelCount（反向索引）
-	modelReports    *store.IndexedList[uint64, ModelReport]    `store:"keyPfx:model_reports"`     // 用户举报
-	modelAudits     *store.IndexedList[uint64, ModelAudit]     `store:"keyPfx:model_audits"`      // 系统检查记录
-	APIKeys         *store.IndexedStore[string, APIKeyInfo]    `store:"keyPfx:api_key"`           // hex(keyHash) → APIKeyInfo，带 OwnerKey exact 索引
-	APIKeysV2       *store.IndexedStore[string, APIKeyInfoV2]  `store:"keyPfx:v2_api_key"`
+	credits           *store.StoreMapping[store.UniAddr, uint64]       `store:"keyPfx:credits"`
+	credit_useds      *store.StoreMapping[store.UniAddr, uint64]       `store:"keyPfx:credit_useds"`
+	modelsV2          *store.IndexedList[uint64, ModelInfoV2]          `store:"keyPfx:models"`
+	providers         *store.IndexedList[uint64, ProviderInfo]         `store:"keyPfx:providers"`
+	providerByOwner   *store.StoreMapping[store.UniAddr, uint64]       `store:"keyPfx:provider_by_owner"`  // owner → providerID（一人一 provider）
+	providerCredits   *store.StoreMapping[uint64, uint64]              `store:"keyPfx:provider_credit"`    // providerID → accumulated credits
+	routes            *store.IndexedList[uint64, ModelRoute]           `store:"keyPfx:routes"`             // 模型路由
+	modelByRoute      *store.StoreMapping[uint64, uint64]              `store:"keyPfx:model_by_route"`     // routeID → modelCount（反向索引）
+	routeApplications *store.IndexedList[uint64, RouteJoinApplication] `store:"keyPfx:route_applications"` // 路由准入申请（审批制，可追溯）
+	routeSuspended    *store.StoreMapping[uint64, uint64]              `store:"keyPfx:route_suspended"`    // modelID → routeID（调价越界被摘除，价格回归后自动恢复）
+	modelPriceMeta    *store.StoreMapping[uint64, ModelPriceMeta]      `store:"keyPfx:model_price_meta"`   // modelID → 价格来源/更新时间标注
+	modelReports      *store.IndexedList[uint64, ModelReport]          `store:"keyPfx:model_reports"`      // 用户举报
+	modelAudits       *store.IndexedList[uint64, ModelAudit]           `store:"keyPfx:model_audits"`       // 系统检查记录
+	APIKeys           *store.IndexedStore[string, APIKeyInfo]          `store:"keyPfx:api_key"`            // hex(keyHash) → APIKeyInfo，带 OwnerKey exact 索引
+	APIKeysV2         *store.IndexedStore[string, APIKeyInfoV2]        `store:"keyPfx:v2_api_key"`
 
 	// providerKeys 存门限加密的模型上游 API Key（keyID → EncryptedProviderKey，密文）。
 	// 明文 key 绝不落链；独立 store，不动 ModelInfoV2 大结构。

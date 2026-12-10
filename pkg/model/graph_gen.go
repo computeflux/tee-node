@@ -274,16 +274,20 @@ type Query struct {
 }
 
 type RouteInfo struct {
-	ID          int    `json:"id"`
-	Name        string `json:"name"`
-	RouteType   int    `json:"routeType"`
-	InPrice     int    `json:"inPrice"`
-	OutPrice    int    `json:"outPrice"`
-	CachedPrice int    `json:"cachedPrice"`
-	ModelIds    []int  `json:"modelIds"`
-	IsActive    bool   `json:"isActive"`
-	IsOfficial  bool   `json:"isOfficial"`
-	CreatedAt   int    `json:"createdAt"`
+	ID        int    `json:"id"`
+	Name      string `json:"name"`
+	RouteType int    `json:"routeType"`
+	// 价格区间（准入约束）：路由不设固定价格，模型（供应商）价格须落在区间内
+	MinInPrice     int   `json:"minInPrice"`
+	MaxInPrice     int   `json:"maxInPrice"`
+	MinCachedPrice int   `json:"minCachedPrice"`
+	MaxCachedPrice int   `json:"maxCachedPrice"`
+	MinOutPrice    int   `json:"minOutPrice"`
+	MaxOutPrice    int   `json:"maxOutPrice"`
+	ModelIds       []int `json:"modelIds"`
+	IsActive       bool  `json:"isActive"`
+	IsOfficial     bool  `json:"isOfficial"`
+	CreatedAt      int   `json:"createdAt"`
 }
 
 // 加密环境变量

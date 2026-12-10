@@ -70,6 +70,14 @@ func (g GatewayMutation) RegisterModel(
 		return err
 	}
 
+	// 价格来源标注：注册价即供应商定价（source=supplier），记录更新时间
+	if err := g.modelPriceMeta.Set(txn, id, ModelPriceMeta{
+		Source:    PriceSourceSupplier,
+		UpdatedAt: uint64(g.api.GetBlockTime()),
+	}); err != nil {
+		return err
+	}
+
 	// 将模型 ID 加入 Provider 的 ModelIds
 	return g.providers.UpdateFn(txn, *provID, func(p *ProviderInfo) {
 		p.ModelIds = append(p.ModelIds, id)
@@ -109,8 +117,37 @@ func (g GatewayMutation) UpdateModel(
 	}); err != nil {
 		return err
 	}
+	txn := g.api.GetTxn()
 
-	return nil
+	// 价格来源标注：每次调价刷新 supplier 来源与更新时间
+	if err := g.modelPriceMeta.Set(txn, ID, ModelPriceMeta{
+		Source:    PriceSourceSupplier,
+		UpdatedAt: uint64(g.api.GetBlockTime()),
+	}); err != nil {
+		return err
+	}
+
+	// 路由价格区间监控：
+	// - 在路由中且新价格越界 → 自动摘除（停止路由到该模型），挂起等待价格回归；
+	// - 此前因越界被摘除且新价格回到区间 → 自动恢复路由。
+	updated, err := g.modelsV2.Get(txn, ID)
+	if err != nil || updated == nil {
+		return err
+	}
+	if updated.RouteID > 0 {
+		route, rerr := g.routes.Get(txn, updated.RouteID)
+		if rerr != nil || route == nil {
+			// 路由已不存在：清除归属，避免悬挂引用
+			return g.modelsV2.UpdateFn(txn, ID, func(m *ModelInfoV2) {
+				m.RouteID = 0
+			})
+		}
+		if !ModelPriceInRouteRange(*updated, *route) {
+			return g.suspendModelFromRoute(txn, ID, updated.RouteID)
+		}
+		return nil
+	}
+	return g.restoreSuspendedModel(txn, ID)
 }
 
 // PutProviderKey 写入一条门限加密的 provider key（密文）。key 本体已由链下用

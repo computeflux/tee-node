@@ -3,7 +3,6 @@ package gateway
 import (
 	"encoding/hex"
 	"fmt"
-	"slices"
 
 	"github.com/computeflux/tee-provider/tee-chain/runtime/store"
 )
@@ -41,29 +40,9 @@ func (g GatewayMutation) SettleUsageWithRoute(records []SettlementWithRoute) err
 			return fmt.Errorf("settle: %w", ErrModelNotFound)
 		}
 
-		// 确定定价来源：路由 or 模型
-		var inPrice, cachedPrice, outPrice uint64
-		isRoute := r.RouteID.IsSome()
-		if isRoute {
-			routeID, err := r.RouteID.UnWrap()
-			if err != nil {
-				return fmt.Errorf("settle: %w", err)
-			}
-			route, err := g.routes.Get(g.api.GetTxn(), routeID)
-			if err != nil || route == nil {
-				return fmt.Errorf("settle: %w", ErrRouteNotFound)
-			}
-			if !route.IsActive {
-				return fmt.Errorf("settle: route %d is inactive", routeID)
-			}
-			if !slices.Contains(route.ModelIds, r.ModelID) {
-				return fmt.Errorf("settle: model %d not in route %d", r.ModelID, routeID)
-			}
-			inPrice, cachedPrice, outPrice = route.InPrice, route.CachedPrice, route.OutPrice
-		} else {
-			inPrice, cachedPrice, outPrice = m.InPrice, m.CachedPrice, m.OutPrice
-		}
-
+		// 定价来源：统一取模型（供应商）价格。路由价格区间模式改造后路由不再
+		// 持有固定价格，只作准入约束；RouteID 仅用于追溯与信誉统计口径。
+		inPrice, cachedPrice, outPrice := m.InPrice, m.CachedPrice, m.OutPrice
 		// 计算费用（向上取整，每次调用至少 1 point）
 		uncached := r.TokenIn - r.CachedToken
 		cost := (uncached*inPrice + r.CachedToken*cachedPrice + r.TokenOut*outPrice) / 1_000_000
