@@ -8,7 +8,7 @@ import (
 
 // encoding/json 无法对 protobuf oneof 接口字段（isXxx_Payload）做反序列化，
 // 会报 "cannot unmarshal object into Go struct field ... of type model.isXxx_Payload"，
-// 导致依赖 JSON 持久化的队列（PersistChan、bft-brigde 待发队列）在重启后无法恢复消息。
+// 导致依赖 JSON 持久化的队列（PersistChan、bft-bridge 待发队列）在重启后无法恢复消息。
 // 这里为所有会被 JSON 持久化的消息类型提供基于 protojson 的编解码：
 // protojson 通过 ProtoReflect 反射正确处理 oneof 字段。
 //

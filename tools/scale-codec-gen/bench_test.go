@@ -141,7 +141,7 @@ func BenchmarkDecode_ModelInfo_Old(b *testing.B) {
 	data, _ := codec.Encode(m)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		var v gateway.ModelInfo
+		var v gateway.ModelInfoV2
 		codec.Decode(data, &v)
 	}
 }
@@ -151,7 +151,7 @@ func BenchmarkDecode_ModelInfo_New(b *testing.B) {
 	data, _ := m.Encode()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		var v gateway.ModelInfo
+		var v gateway.ModelInfoV2
 		v.Decode(data)
 	}
 }
@@ -280,27 +280,29 @@ func BenchmarkDecode_Parallel_AuthConfig_New(b *testing.B) {
 
 func fixedAuthConfig() auth.AuthConfig {
 	return auth.AuthConfig{
-		JWTSecret: "abc123def456", SeedSecret: "seed789",
 		SMTPHost: "smtp.example.com", SMTPPort: 587,
-		SMTPUser: "noreply", SMTPPassword: "securepass",
+		SMTPUser: "noreply",
 		SMTPFrom: "noreply@example.com", SMTPFromName: "Example",
 		MockEmail: false, OTPLength: 6, OTPTTLMins: 5,
-		GoogleClientID: "google-id-123", GoogleClientSecret: "google-secret",
-		GoogleRedirectURL: "https://example.com/oauth/google",
-		GitHubClientID:    "github-id-456", GitHubClientSecret: "github-secret",
-		GitHubRedirectURL: "https://example.com/oauth/github",
-		TwitterClientID:   "twitter-id-789", TwitterClientSecret: "twitter-secret",
+		GoogleClientID:     "google-id-123",
+		GoogleRedirectURL:  "https://example.com/oauth/google",
+		GitHubClientID:     "github-id-456",
+		GitHubRedirectURL:  "https://example.com/oauth/github",
+		TwitterClientID:    "twitter-id-789",
 		TwitterRedirectURL: "https://example.com/oauth/twitter",
 	}
 }
 
-func fixedModelInfo() gateway.ModelInfo {
-	return gateway.ModelInfo{
+func fixedModelInfo() gateway.ModelInfoV2 {
+	return gateway.ModelInfoV2{
 		Name: "gpt-4-turbo", Owner: store.UniAddr{T: 1, V: []byte{0xaa, 0xbb, 0xcc}},
 		ProviderID: 42, InputModalities: 3, ContextLength: 128000,
 		InPrice: 1000, CachedPrice: 500, OutPrice: 3000,
-		ProviderType: 1, ModelID: "gpt-4-turbo-preview",
-		URI: "https://api.openai.com/v1", APIKeys: []string{"sk-abc123xyz"},
+		Thinking: true, Meta: "top-128k",
+		ModelType:      gateway.OpenAI,
+		URIS:           "https://api.openai.com/v1",
+		MaxConcurrency: 32, Balance: 500000,
+		ReputationScore: 9900, TotalAudits: 120, PassedAudits: 118,
 		IsActive: true, CreatedAt: 1700000000,
 	}
 }
@@ -320,26 +322,20 @@ func fixedProviderInfo() gateway.ProviderInfo {
 func largeAuthConfig() auth.AuthConfig {
 	rng := rand.New(rand.NewSource(42))
 	return auth.AuthConfig{
-		JWTSecret:           randStr(rng, 256, 256),
-		SeedSecret:          randStr(rng, 256, 256),
-		SMTPHost:            randStr(rng, 128, 128),
-		SMTPPort:            587,
-		SMTPUser:            randStr(rng, 64, 64),
-		SMTPPassword:        randStr(rng, 128, 128),
-		SMTPFrom:            randStr(rng, 128, 128),
-		SMTPFromName:        randStr(rng, 64, 64),
-		MockEmail:           true,
-		OTPLength:           6,
-		OTPTTLMins:          5,
-		GoogleClientID:      randStr(rng, 128, 128),
-		GoogleClientSecret:  randStr(rng, 128, 128),
-		GoogleRedirectURL:   randStr(rng, 256, 256),
-		GitHubClientID:      randStr(rng, 128, 128),
-		GitHubClientSecret:  randStr(rng, 128, 128),
-		GitHubRedirectURL:   randStr(rng, 256, 256),
-		TwitterClientID:     randStr(rng, 128, 128),
-		TwitterClientSecret: randStr(rng, 128, 128),
-		TwitterRedirectURL:  randStr(rng, 256, 256),
+		SMTPHost:           randStr(rng, 128, 128),
+		SMTPPort:           587,
+		SMTPUser:           randStr(rng, 64, 64),
+		SMTPFrom:           randStr(rng, 128, 128),
+		SMTPFromName:       randStr(rng, 64, 64),
+		MockEmail:          true,
+		OTPLength:          6,
+		OTPTTLMins:         5,
+		GoogleClientID:     randStr(rng, 128, 128),
+		GoogleRedirectURL:  randStr(rng, 256, 256),
+		GitHubClientID:     randStr(rng, 128, 128),
+		GitHubRedirectURL:  randStr(rng, 256, 256),
+		TwitterClientID:    randStr(rng, 128, 128),
+		TwitterRedirectURL: randStr(rng, 256, 256),
 	}
 }
 
@@ -419,13 +415,13 @@ func TestPrintPerformanceComparison(t *testing.T) {
 		data2, _ := m.Encode()
 		oldR2 := testing.Benchmark(func(b *testing.B) {
 			for i := 0; i < b.N; i++ {
-				var v gateway.ModelInfo
+				var v gateway.ModelInfoV2
 				codec.Decode(data2, &v)
 			}
 		})
 		newR2 := testing.Benchmark(func(b *testing.B) {
 			for i := 0; i < b.N; i++ {
-				var v gateway.ModelInfo
+				var v gateway.ModelInfoV2
 				v.Decode(data2)
 			}
 		})

@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	store "github.com/computeflux/tee-provider/pkg/types"
+	store "github.com/computeflux/tee-provider/pkg/storage"
 	"github.com/computeflux/tee-provider/pkg/util"
 )
 
@@ -67,7 +67,7 @@ func (p *txErrorPool) isPoisoned(chainId uint32, callId uint64) bool {
 		if store.SECRET_DB == nil {
 			return false
 		}
-		db, err := store.DBGetJson[txErrPoolEntry](store.SECRET_DB, GLOABL_STATE, key)
+		db, err := store.DBGetJson[txErrPoolEntry](store.SECRET_DB, "G", key)
 		if err != nil || db == nil {
 			return false
 		}
@@ -102,7 +102,7 @@ func (p *txErrorPool) recordFailure(chainId uint32, callId uint64, errMsg string
 	if !ok {
 		e = &txErrPoolEntry{}
 		if store.SECRET_DB != nil {
-			if db, err := store.DBGetJson[txErrPoolEntry](store.SECRET_DB, GLOABL_STATE, key); err == nil && db != nil {
+			if db, err := store.DBGetJson[txErrPoolEntry](store.SECRET_DB, "G", key); err == nil && db != nil {
 				e = db
 			}
 		}
@@ -126,7 +126,7 @@ func (p *txErrorPool) recordFailure(chainId uint32, callId uint64, errMsg string
 	p.mu.Unlock()
 
 	if store.SECRET_DB != nil {
-		if err := store.DBSetJson(store.SECRET_DB, GLOABL_STATE, key, &snapshot); err != nil {
+		if err := store.DBSetJson(store.SECRET_DB, "G", key, &snapshot); err != nil {
 			util.LogWithRed("txErrPool", "record failure persist error:", err)
 		}
 	}
@@ -148,7 +148,7 @@ func (p *txErrorPool) purge(key string) {
 	delete(p.cache, key)
 	p.mu.Unlock()
 	if store.SECRET_DB != nil {
-		_ = store.SECRET_DB.DeleteKey(GLOABL_STATE, key)
+		_ = store.SECRET_DB.DeleteKey("G", key)
 	}
 }
 
@@ -157,7 +157,7 @@ func (p *txErrorPool) cleanup() {
 	if store.SECRET_DB == nil {
 		return
 	}
-	list, keys, err := store.DBGetJsonList[txErrPoolEntry](store.SECRET_DB, GLOABL_STATE, txErrPoolPrefix)
+	list, keys, err := store.DBGetJsonList[txErrPoolEntry](store.SECRET_DB, "G", txErrPoolPrefix)
 	if err != nil {
 		util.LogWithRed("txErrPool", "cleanup scan error:", err)
 		return
@@ -172,7 +172,7 @@ func (p *txErrorPool) cleanup() {
 			continue
 		}
 		// 同步清缓存：DB 返回的是完整 combo key（含命名空间前缀），需还原为 sub key
-		subKey := strings.TrimPrefix(string(keys[i]), GLOABL_STATE+"_")
+		subKey := strings.TrimPrefix(string(keys[i]), "G_")
 		p.mu.Lock()
 		delete(p.cache, subKey)
 		p.mu.Unlock()

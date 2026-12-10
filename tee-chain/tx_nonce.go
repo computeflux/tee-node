@@ -6,11 +6,11 @@ import (
 	"fmt"
 
 	"github.com/cockroachdb/pebble"
-	dbstore "github.com/computeflux/tee-provider/pkg/types"
+	dbstore "github.com/computeflux/tee-provider/pkg/storage"
 	"github.com/wetee-dao/ink.go"
 )
 
-const callerNoncePrefix = "call_nonce"
+const callerNoncePrefix = "_contract___nonce"
 
 func GetNodeNextNonce(node ink.SignerType) uint64 {
 	return GetNextCallerNonce(node.Public(), 0)
@@ -50,6 +50,11 @@ func TxnSetCallerNonce(txn *dbstore.Txn, caller []byte, callerType uint32, nonce
 
 func GetCallerNonceKey(caller []byte, callerType uint32) string {
 	return fmt.Sprintf("%s:%d:%x", callerNoncePrefix, callerType, caller)
+}
+
+// GetCallerNonceKeyPrefix 返回 nonce 键的公共前缀（含分隔符），供按前缀遍历使用。
+func GetCallerNonceKeyPrefix() string {
+	return callerNoncePrefix + ":"
 }
 
 func uint64BigEndian(v uint64) []byte {

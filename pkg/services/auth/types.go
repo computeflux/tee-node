@@ -9,10 +9,3 @@ type OAuthUserInfo struct {
 	AvatarURL  string
 	ProviderID string
 }
-
-// JWTClaims JWT 载荷
-type JWTClaims struct {
-	Email        string `json:"email"`
-	Address      string `json:"address"`
-	AuthProvider string `json:"authProvider"`
-}

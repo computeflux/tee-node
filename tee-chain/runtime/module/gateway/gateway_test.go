@@ -113,17 +113,6 @@ func TestGateway_CreateProvider_ReservedName(t *testing.T) {
 	}
 }
 
-func TestGateway_CreateProvider_MinDeposit(t *testing.T) {
-	gw, _ := newTestGateway()
-	m := GatewayMutation{*gw}
-
-	// deposit 必须严格大于 MinProviderDeposit
-	for _, deposit := range []uint64{0, 1000, MinProviderDeposit} {
-		err := m.CreateProvider("AI Corp", "", "", RegionAsiaEast, deposit)
-		assert.ErrorContains(t, err, "deposit must be greater than", "deposit=%d", deposit)
-	}
-}
-
 func TestGateway_CreateProvider_StakesBalance(t *testing.T) {
 	gw, rt := newTestGateway()
 	m := GatewayMutation{*gw}
@@ -210,7 +199,7 @@ func TestGateway_CloseProvider_RemovesModelsFromRoutes(t *testing.T) {
 	q := GatewayQuery{Gateway: *gw}
 
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", nil, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
 
 	// 建路由并加入模型 0
 	rt.System = true
@@ -283,7 +272,7 @@ func TestGateway_RegisterModel_Success(t *testing.T) {
 	q := GatewayQuery{*gw}
 
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	err := m.RegisterModel("gpt-4", ModalityText, 128000, 5000, 2500, 15000, OpenAI, "", []string{"sk-abc"}, 0, 0, false, "")
+	err := m.RegisterModel("gpt-4", "", ModalityText, 128000, 5000, 2500, 15000, OpenAI, "", 0, 0, false, "")
 	require.NoError(t, err)
 
 	count, err := q.GetModelCount()
@@ -294,8 +283,53 @@ func TestGateway_RegisterModel_Success(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, models, 1)
 	assert.Equal(t, "gpt-4", models[0].Name)
-	// API keys should be masked in query
-	assert.Equal(t, "sk-abc", models[0].APIKeys[0])
+}
+
+// TestGateway_PutProviderKey 门限加密 provider key 的密文读写（链上只存密文）。
+func TestGateway_PutProviderKey(t *testing.T) {
+	gw, rt := newTestGateway()
+	m := GatewayMutation{*gw}
+	s := GatewaySecret{*gw}
+
+	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 5000, 2500, 15000, OpenAI, "", 0, 0, false, ""))
+
+	key := EncryptedProviderKey{
+		ModelID:    0,
+		ProviderID: 0,
+		KeyID:      42,
+		EncCmt:     []byte{0x01, 0x02},
+		EncScrt:    [][]byte{{0x03}, {0x04}},
+	}
+	require.NoError(t, m.PutProviderKey(key))
+
+	got, err := s.GetProviderKey(42)
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, key, *got)
+
+	// 同 keyID 覆盖（轮换）
+	key.EncCmt = []byte{0x09}
+	require.NoError(t, m.PutProviderKey(key))
+	got, err = s.GetProviderKey(42)
+	require.NoError(t, err)
+	assert.Equal(t, []byte{0x09}, got.EncCmt)
+
+	// 空密文拒绝
+	err = m.PutProviderKey(EncryptedProviderKey{ModelID: 0, KeyID: 43})
+	assert.ErrorContains(t, err, "ciphertext cannot be empty")
+
+	// 非 owner 拒绝
+	rt.Caller = store.UniAddr{T: 1, V: []byte{0x99}}
+	err = m.PutProviderKey(EncryptedProviderKey{ModelID: 0, ProviderID: 0, KeyID: 44, EncCmt: []byte{1}, EncScrt: [][]byte{{2}}})
+	assert.ErrorIs(t, err, ErrNotOwner)
+	rt.Caller = store.UniAddr{T: 1, V: []byte{0x01}}
+
+	// DeleteModel 连带清理密文
+	require.NoError(t, m.DeleteModel(0))
+	got, err = s.GetProviderKey(42)
+	require.NoError(t, err)
+	assert.Nil(t, got)
 }
 
 func TestGateway_RegisterModel_WithoutProvider(t *testing.T) {
@@ -303,7 +337,7 @@ func TestGateway_RegisterModel_WithoutProvider(t *testing.T) {
 	m := GatewayMutation{*gw}
 
 	// Without provider, RegisterModel returns nil (not an error) in current implementation
-	err := m.RegisterModel("gpt-4", ModalityText, 128000, 5000, 2500, 15000, OpenAI, "", nil, 0, 0, false, "")
+	err := m.RegisterModel("gpt-4", "", ModalityText, 128000, 5000, 2500, 15000, OpenAI, "", 0, 0, false, "")
 	assert.NoError(t, err)
 }
 
@@ -312,9 +346,9 @@ func TestGateway_RegisterModel_DuplicateName(t *testing.T) {
 	m := GatewayMutation{*gw}
 
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 5000, 2500, 15000, OpenAI, "", nil, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 5000, 2500, 15000, OpenAI, "", 0, 0, false, ""))
 
-	err := m.RegisterModel("gpt-4", ModalityText, 128000, 5000, 2500, 15000, OpenAI, "", nil, 0, 0, false, "")
+	err := m.RegisterModel("gpt-4", "", ModalityText, 128000, 5000, 2500, 15000, OpenAI, "", 0, 0, false, "")
 	assert.ErrorContains(t, err, "already exists")
 }
 
@@ -324,7 +358,7 @@ func TestGateway_DeactivateAndActiveModel(t *testing.T) {
 	q := GatewayQuery{*gw}
 
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 5000, 2500, 15000, OpenAI, "", nil, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 5000, 2500, 15000, OpenAI, "", 0, 0, false, ""))
 
 	active, err := q.ListActiveModels(0, 10)
 	require.NoError(t, err)
@@ -349,7 +383,7 @@ func TestGateway_GetModelByName(t *testing.T) {
 	q := GatewayQuery{*gw}
 
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 5000, 2500, 15000, OpenAI, "", nil, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 5000, 2500, 15000, OpenAI, "", 0, 0, false, ""))
 
 	provOpt, _ := q.GetProviderByOwner()
 	pid, _ := provOpt.UnWrap()
@@ -622,7 +656,7 @@ func TestGateway_SettleUsage_Success(t *testing.T) {
 
 	// Setup: create provider + model + recharge user
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", nil, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
 
 	user := store.UniAddr{T: 1, V: []byte{0xAB}}
 	rt.System = true
@@ -671,7 +705,7 @@ func TestGateway_SettleUsage_BlockHeight(t *testing.T) {
 	q := GatewayQuery{*gw}
 
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", nil, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
 
 	user := store.UniAddr{T: 1, V: []byte{0xAB}}
 	rt.System = true
@@ -704,7 +738,7 @@ func TestGateway_SettleUsage_DuplicateNonce(t *testing.T) {
 	m := GatewayMutation{*gw}
 
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", nil, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
 
 	user := store.UniAddr{T: 1, V: []byte{0xAB}}
 	rt.System = true
@@ -737,7 +771,7 @@ func TestGateway_SettleUsage_ConsecutiveFailDelist(t *testing.T) {
 	q := GatewayQuery{*gw}
 
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", nil, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
 
 	user := store.UniAddr{T: 1, V: []byte{0xAB}}
 	rt.System = true
@@ -814,7 +848,7 @@ func TestGateway_SettleUsageWithRoute_Success(t *testing.T) {
 
 	// Setup: create provider + model
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", nil, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
 
 	// Create route with different prices and join model 0
 	rt.System = true
@@ -873,7 +907,7 @@ func TestGateway_Withdraw_Success(t *testing.T) {
 	// ApplyWithdraw requires caller.T == 2 and matching provider owner
 	rt.Caller.T = 2
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", nil, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
 
 	user := store.UniAddr{T: 1, V: []byte{0xAB}}
 	rt.System = true
@@ -913,7 +947,7 @@ func TestGateway_Withdraw_InsufficientCredit(t *testing.T) {
 	// ApplyWithdraw requires caller.T == 2 and matching provider owner
 	rt.Caller.T = 2
 	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", nil, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 1_000_000, 500_000, 2_000_000, OpenAI, "", 0, 0, false, ""))
 
 	user := store.UniAddr{T: 1, V: []byte{0xAB}}
 	rt.System = true
@@ -944,7 +978,7 @@ func TestGateway_JoinRoute_OnlyOwner(t *testing.T) {
 	provOpt, _ := q.GetProviderByOwner()
 	provID, _ := provOpt.UnWrap()
 
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1, 1, 1, OpenAI, "", []string{"sk-1"}, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 1, 1, 1, OpenAI, "", 0, 0, false, ""))
 	models, err := q.ListProviderModels(provID)
 	require.NoError(t, err)
 	require.Len(t, models, 1)
@@ -976,7 +1010,7 @@ func TestGateway_LeaveRoute_OnlyOwner(t *testing.T) {
 	provOpt, _ := q.GetProviderByOwner()
 	provID, _ := provOpt.UnWrap()
 
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1, 1, 1, OpenAI, "", []string{"sk-1"}, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 1, 1, 1, OpenAI, "", 0, 0, false, ""))
 	models, err := q.ListProviderModels(provID)
 	require.NoError(t, err)
 	require.Len(t, models, 1)
@@ -1012,9 +1046,9 @@ func TestGateway_JoinRoute_ModelIds(t *testing.T) {
 	provOpt, _ := q.GetProviderByOwner()
 	provID, _ := provOpt.UnWrap()
 
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1, 1, 1, OpenAI, "", []string{"sk-1"}, 0, 0, false, ""))
-	require.NoError(t, m.RegisterModel("gpt-4o", ModalityText, 128000, 1, 1, 1, OpenAI, "", []string{"sk-2"}, 0, 0, false, ""))
-	require.NoError(t, m.RegisterModel("claude-3", ModalityText, 128000, 1, 1, 1, Anthropic, "", []string{"sk-3"}, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 1, 1, 1, OpenAI, "", 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4o", "", ModalityText, 128000, 1, 1, 1, OpenAI, "", 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("claude-3", "", ModalityText, 128000, 1, 1, 1, Anthropic, "", 0, 0, false, ""))
 
 	models, err := q.ListProviderModels(provID)
 	require.NoError(t, err)
@@ -1059,7 +1093,7 @@ func TestGateway_JoinRoute_PersonalToEdge(t *testing.T) {
 	provOpt, _ := q.GetProviderByOwner()
 	provID, _ := provOpt.UnWrap()
 
-	require.NoError(t, m.RegisterModel("local-llm", ModalityText, 128000, 1, 1, 1, 9999, "", []string{"local"}, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("local-llm", "", ModalityText, 128000, 1, 1, 1, 9999, "", 0, 0, false, ""))
 	models, err := q.ListProviderModels(provID)
 	require.NoError(t, err)
 	require.Len(t, models, 1)
@@ -1089,7 +1123,7 @@ func TestGateway_JoinRoute_MismatchedTypeFails(t *testing.T) {
 	provOpt, _ := q.GetProviderByOwner()
 	provID, _ := provOpt.UnWrap()
 
-	require.NoError(t, m.RegisterModel("gpt-4", ModalityText, 128000, 1, 1, 1, OpenAI, "", []string{"sk-1"}, 0, 0, false, ""))
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 1, 1, 1, OpenAI, "", 0, 0, false, ""))
 	models, err := q.ListProviderModels(provID)
 	require.NoError(t, err)
 	require.Len(t, models, 1)

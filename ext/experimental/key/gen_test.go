@@ -6,7 +6,7 @@ import (
 	"crypto/rand"
 	"testing"
 
-	"github.com/computeflux/tee-provider/pkg/types/crypto"
+	"github.com/computeflux/tee-provider/pkg/crypto"
 	oed "github.com/oasisprotocol/curve25519-voi/primitives/ed25519"
 )
 

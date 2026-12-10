@@ -1,10 +1,10 @@
 # Where are all the schema files located? globs are supported eg  src/**/*.graphqls
 schema:
-    - graph/*.graphqls
+    - pkg/api/graphql/*.graphqls
 
 # Where should the generated server code go?
 exec:
-    filename: graph/generated.go
+    filename: pkg/api/graphql/generated.go
     package: graph
 
 # Uncomment to enable federation
@@ -20,7 +20,7 @@ model:
 # Where should the resolver implementations go?
 resolver:
     layout: follow-schema
-    dir: graph
+    dir: pkg/api/graphql
     package: graph
     filename_template: "{name}.resolvers.go"
     # Optional: turn on to not generate template comments above resolvers
@@ -61,7 +61,7 @@ resolver:
 # skip_validation: true
 
 # Optional: set to skip running `go mod tidy` when generating server code
-# skip_mod_tidy: true
+skip_mod_tidy: true
 
 # gqlgen will search for any type names in the schema in these go packages
 # if they match it will use them, otherwise it will generate them.
@@ -91,19 +91,19 @@ models:
             - github.com/99designs/gqlgen/graphql.Int32
     AuthResponse:
         model:
-            - github.com/computeflux/tee-provider/graph.AuthResponse
+            - github.com/computeflux/tee-provider/pkg/api/graphql.AuthResponse
     UserInfo:
         model:
-            - github.com/computeflux/tee-provider/graph.UserInfo
+            - github.com/computeflux/tee-provider/pkg/api/graphql.UserInfo
     WalletResult:
         model:
-            - github.com/computeflux/tee-provider/graph.WalletResult
+            - github.com/computeflux/tee-provider/pkg/api/graphql.WalletResult
     RecoveryResult:
         model:
-            - github.com/computeflux/tee-provider/graph.RecoveryResult
+            - github.com/computeflux/tee-provider/pkg/api/graphql.RecoveryResult
     OAuthURL:
         model:
-            - github.com/computeflux/tee-provider/graph.OAuthURL
+            - github.com/computeflux/tee-provider/pkg/api/graphql.OAuthURL
     TxInput:
         model:
-            - github.com/computeflux/tee-provider/graph.TxInput
+            - github.com/computeflux/tee-provider/pkg/api/graphql.TxInput

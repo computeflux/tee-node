@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/computeflux/tee-provider/pkg/types/chaintypes"
-	"github.com/computeflux/tee-provider/pkg/types/crypto"
+	"github.com/computeflux/tee-provider/pkg/chaintypes"
+	"github.com/computeflux/tee-provider/pkg/crypto"
 	"github.com/computeflux/tee-provider/tee-chain/runtime/module/batch"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

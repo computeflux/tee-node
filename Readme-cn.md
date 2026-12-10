@@ -97,7 +97,7 @@ tee-provider 子网可以作为**任意公链的子网**运行，将链下安全
 | `pkg/chains` | 公链接口抽象（支持 Substrate / 任意链） |
 | `pkg/util` | 工具函数、日志、SS58 编解码 |
 
-### 3. GraphQL API (`graph/`)
+### 3. GraphQL API (`pkg/api/graphql/`)
 
 为外部客户端提供查询和操作接口：
 
@@ -588,7 +588,7 @@ tee-provider/
 │   │
 │   └── recovery/                    # 社交恢复
 │
-├── graph/                           # GraphQL API (现有)
+├── pkg/api/graphql/                 # GraphQL API (现有)
 │   ├── mod.go
 │   ├── resolver.go
 │   ├── *.graphqls                   # Schema
@@ -674,7 +674,7 @@ go run main.go
 | 项目 | 关系 |
 |------|------|
 | **web3auth** | `web3auth/back` 功能全部迁移到 tee-provider 的 `services/auth/` 和 `services/wallet/`；`web3auth/front` 保持不变，API 地址指向 tee-provider |
-| **token** | `token` 的中继和 API 管理功能迁移到 tee-provider 的 `services/gateway/`；dashboard 静态页面由 tee-provider 托管；合约交互复用现有的 `graph/contract.resolvers.go` |
+| **token** | `token` 的中继和 API 管理功能迁移到 tee-provider 的 `services/gateway/`；dashboard 静态页面由 tee-provider 托管；合约交互复用现有的 `pkg/api/graphql/contract.resolvers.go` |
 | **contract** | 合约部署在目标链上，tee-provider 通过 `pkg/chains` 模块与之交互。新增 Auth / Gateway 相关合约 |
 | **dapp** | 前端不变，API 基地址指向 tee-provider 子网的任一节点 |
 | **dashboard** | 管理面板不变，API 基地址指向 tee-provider 子网 |

@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/centrifuge/go-substrate-rpc-client/v4/types"
-	"github.com/computeflux/tee-provider/pkg/types/chaintypes"
+	"github.com/computeflux/tee-provider/pkg/chaintypes"
 	"github.com/computeflux/tee-provider/pkg/util"
 	chain "github.com/wetee-dao/ink.go"
 	inkutil "github.com/wetee-dao/ink.go/util"

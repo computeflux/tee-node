@@ -2,36 +2,11 @@ package migrations
 
 import "github.com/computeflux/tee-provider/tee-chain/runtime/store"
 
+// Migration 按目标版本执行存量数据迁移。
+//
+// 全新链（创世起即用当前编码）没有存量历史数据，历史迁移 V14–V36 已全部删除。
+// 未来改存储编码时在此登记新版本迁移，规范见 docs（gov/migrations 范例：
+// 幂等、只重写编码、单条解码失败跳过不中断）。
 func Migration(newVersion uint32, api store.ContractApi) error {
-	if newVersion == 14 {
-		return V14(api)
-	}
-
-	if newVersion == 15 || newVersion == 16 || newVersion == 17 || newVersion == 18 {
-		return V15(api)
-	}
-
-	if newVersion == 20 {
-		return V20(api)
-	}
-
-	if newVersion == 33 {
-		return V33(api)
-	}
-
-	if newVersion == 34 {
-		return V34(api)
-	}
-
-	// V35：重跑 V34（34 升级时迁移在 WASM 路径失败后的恢复版本，幂等）
-	if newVersion == 35 {
-		return V35(api)
-	}
-
-	// V36：重跑 V35（35 升级时 WASM 落库被截断、迁移失败后的恢复版本，幂等）
-	if newVersion == 36 {
-		return V36(api)
-	}
-
 	return nil
 }

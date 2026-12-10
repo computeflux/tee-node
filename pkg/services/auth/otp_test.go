@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/computeflux/tee-provider/pkg/types"
+	types "github.com/computeflux/tee-provider/pkg/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

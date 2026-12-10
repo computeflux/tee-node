@@ -1,6 +1,6 @@
 # AI 模型请求转发（Gateway Relay）逻辑文档
 
-> 审查范围：`pkg/api/gateway/`、`pkg/services/gateway_relay/`、`pkg/model/gateway_*.go`
+> 审查范围：`pkg/api/gateway/`、`pkg/services/gateway/relay/`、`pkg/model/gateway_*.go`
 > 最后更新：2026-05-26
 
 ## 1. 架构概述

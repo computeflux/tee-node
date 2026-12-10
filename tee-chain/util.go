@@ -10,7 +10,7 @@ import (
 	"github.com/centrifuge/go-substrate-rpc-client/v4/types"
 	"github.com/cometbft/cometbft/crypto"
 	dkgtypes "github.com/computeflux/tee-provider/pkg/dkg/types"
-	store "github.com/computeflux/tee-provider/pkg/types"
+	store "github.com/computeflux/tee-provider/pkg/storage"
 )
 
 const (
@@ -24,9 +24,19 @@ const (
 )
 
 const (
-	GLOABL_STATE    = "G"
+	// GLOABL_STATE is the namespace for epoch / DKG / validator consensus state.
+	// It lives under the consensus scope prefix as `_contract___g_` so these keys
+	// participate in the state root (see tee-chain/state_root.go). Node-local
+	// G_* bookkeeping (partial sigs, tx index, tx error pool) uses the raw "G"
+	// namespace and stays out of the root.
+	GLOABL_STATE    = "_contract___g"
 	DKG_PUB_KEY     = "dkg_pub_key"
 	DKG_PUB_COMMITS = "dkg_pub_commits"
+
+	// Genesis-era anchors: frozen on the first SetEpoch and never rotated. The auth
+	// seed is sealed under (and decrypted against) these, not the current epoch's.
+	DKG_GENESIS_PUB_KEY     = "dkg_genesis_pub_key"
+	DKG_GENESIS_PUB_COMMITS = "dkg_genesis_pub_commits"
 )
 
 func LogWithTime(a ...any) {
@@ -73,6 +83,25 @@ func GetDkgCommits() (*dkgtypes.KyberPoints, error) {
 	err = json.Unmarshal(bt, points)
 	if err != nil {
 		return nil, errors.New("get G-dkg_pub_commits error")
+	}
+
+	return points, nil
+}
+
+// GetGenesisDkgCommits returns the frozen genesis-era group commitments. The auth
+// seed's re-encryption replies are verified against these (same source as the
+// sealing pubkey), NOT the current epoch's — epoch rotation must not move the
+// anchor. See docs/encryption-design.md §2.1.
+func GetGenesisDkgCommits() (*dkgtypes.KyberPoints, error) {
+	bt, err := store.SECRET_DB.GetKey(GLOABL_STATE, DKG_GENESIS_PUB_COMMITS)
+	if err != nil {
+		return nil, errors.New("get G-dkg_genesis_pub_commits error")
+	}
+
+	points := &dkgtypes.KyberPoints{}
+	err = json.Unmarshal(bt, points)
+	if err != nil {
+		return nil, errors.New("get G-dkg_genesis_pub_commits error")
 	}
 
 	return points, nil

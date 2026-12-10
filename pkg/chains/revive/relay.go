@@ -1,7 +1,7 @@
 package revive
 
 import (
-	"github.com/computeflux/tee-provider/pkg/types/chaintypes"
+	"github.com/computeflux/tee-provider/pkg/chaintypes"
 	chain "github.com/wetee-dao/ink.go"
 )
 

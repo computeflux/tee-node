@@ -17,11 +17,11 @@ import (
 	"fmt"
 
 	"github.com/computeflux/tee-provider/pkg/model"
-	dbstore "github.com/computeflux/tee-provider/pkg/types"
+	dbstore "github.com/computeflux/tee-provider/pkg/storage"
 	"github.com/computeflux/tee-provider/pkg/util"
 )
 
-const RELAY_KEY = "RELAY"
+const RELAY_KEY = "_contract___relay"
 
 // SyncEvent 从主链同步的事件 | Event synced from main chain
 type SyncEvent struct {
@@ -52,17 +52,17 @@ func (e *Engine) CheckRelayEvent(ev SyncEvent) error {
 	// 读已提交状态的最新 nonce | read latest nonce from committed state
 	last, err := getLastNonceBg(ev.ChainID)
 	if err != nil {
-		util.LogWithRed(RELAY_KEY, "CheckRelayEvent: getLastNonceBg failed, chain", ev.ChainID, "err:", err)
+		util.LogWithRed("ApplyRelayEvent", "CheckRelayEvent: getLastNonceBg failed, chain", ev.ChainID, "err:", err)
 		return err
 	}
 
 	// nonce 必须严格递增 (防重放 + 防乱序) | nonce must be strictly increasing (anti-replay + anti-out-of-order)
 	if ev.Nonce != last+1 {
-		util.LogWithRed(RELAY_KEY, fmt.Sprintf("CheckRelayEvent: bad nonce, chain=%d expected=%d got=%d", ev.ChainID, last+1, ev.Nonce))
+		util.LogWithRed("ApplyRelayEvent", fmt.Sprintf("CheckRelayEvent: bad nonce, chain=%d expected=%d got=%d", ev.ChainID, last+1, ev.Nonce))
 		return fmt.Errorf("relay: expected nonce %d, got %d", last+1, ev.Nonce)
 	}
 
-	util.LogOk(RELAY_KEY, fmt.Sprintf("CheckRelayEvent: ok, chain=%d nonce=%d block=%d", ev.ChainID, ev.Nonce, ev.BlockNum))
+	util.LogOk("ApplyRelayEvent", fmt.Sprintf("CheckRelayEvent: ok, chain=%d nonce=%d block=%d", ev.ChainID, ev.Nonce, ev.BlockNum))
 	return nil
 }
 
@@ -73,18 +73,18 @@ func (e *Engine) ApplyRelayEvent(ev SyncEvent, api store.ContractApi) error {
 	// 二次校验 (区块内可能有多个 relay tx) | double-check (block may contain multiple relay txs)
 	last, err := getLastNonce(txn, ev.ChainID)
 	if err != nil {
-		util.LogWithRed(RELAY_KEY, "ApplyRelayEvent: getLastNonce failed, chain", ev.ChainID, "err:", err)
+		util.LogWithRed("ApplyRelayEvent", "ApplyRelayEvent: getLastNonce failed, chain", ev.ChainID, "err:", err)
 		return err
 	}
 
 	if ev.Nonce != last+1 {
-		util.LogWithRed(RELAY_KEY, fmt.Sprintf("ApplyRelayEvent: bad nonce, chain=%d expected=%d got=%d", ev.ChainID, last+1, ev.Nonce))
+		util.LogWithRed("ApplyRelayEvent", fmt.Sprintf("ApplyRelayEvent: bad nonce, chain=%d expected=%d got=%d", ev.ChainID, last+1, ev.Nonce))
 		return fmt.Errorf("relay: expected nonce %d, got %d", last+1, ev.Nonce)
 	}
 
 	// 先写 nonce 再执行, 防止同一事件重复打包 | write nonce first to prevent re-packaging
 	setLastNonce(txn, ev.ChainID, ev.Nonce)
-	util.LogWithCyan(RELAY_KEY, fmt.Sprintf("ApplyRelayEvent: chain=%d nonce=%d -> %s.%s", ev.ChainID, ev.Nonce, string(ev.TargetContract), string(ev.EventType)))
+	util.LogWithCyan("ApplyRelayEvent", fmt.Sprintf("ApplyRelayEvent: chain=%d nonce=%d -> %s.%s", ev.ChainID, ev.Nonce, string(ev.TargetContract), string(ev.EventType)))
 
 	// 分发到目标合约 | dispatch to target contract
 	return dispatch(ev, api)

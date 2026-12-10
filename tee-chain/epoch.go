@@ -9,12 +9,12 @@ import (
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	"github.com/computeflux/tee-provider/pkg/chains"
+	teecrypto "github.com/computeflux/tee-provider/pkg/crypto"
 	"github.com/computeflux/tee-provider/pkg/dkg"
 	dkgtypes "github.com/computeflux/tee-provider/pkg/dkg/types"
 	"github.com/computeflux/tee-provider/pkg/model"
-	"github.com/computeflux/tee-provider/pkg/types"
-	dbstore "github.com/computeflux/tee-provider/pkg/types"
-	teecrypto "github.com/computeflux/tee-provider/pkg/types/crypto"
+	dbstore "github.com/computeflux/tee-provider/pkg/storage"
+	types "github.com/computeflux/tee-provider/pkg/storage"
 	"github.com/computeflux/tee-provider/pkg/util"
 )
 
@@ -149,9 +149,11 @@ func (app *TeeChain) GetEpochStatus() int64 {
 	return util.BytesToInt64(bt)
 }
 
-// SetEpochStatus last epoch timestamp
-func (app *TeeChain) SetEpochStatus(status int64) error {
-	return types.SECRET_DB.SetKey(GLOABL_STATE, "epoch_status", util.Int64ToBytes(status))
+// TxnSetEpochStatus writes the epoch status through the block transaction so it
+// is committed atomically with the rest of the block and captured by the state
+// trie's write set.
+func TxnSetEpochStatus(txn *dbstore.Txn, status int64) error {
+	return txn.SetKey(GLOABL_STATE, "epoch_status", util.Int64ToBytes(status))
 }
 
 // GetEpoch get last epoch
@@ -186,15 +188,28 @@ func (app *TeeChain) SetEpoch(epoch *model.EpochEnd, txn *types.Txn) error {
 	txn.SetKey(GLOABL_STATE, DKG_PUB_KEY, epoch.DkgPub)
 	txn.SetKey(GLOABL_STATE, DKG_PUB_COMMITS, epoch.DkgCommits)
 
+	// Anchor the genesis-era group key/commits once (first SetEpoch). The auth seed
+	// is sealed under the genesis-era group pubkey and must stay decryptable after
+	// epoch rotation (shares come from the genesis-era commits), so we freeze them
+	// here and never re-encrypt the seed. See docs/encryption-design.md §2.1.
+	if gpk, _ := txn.Get(dbstore.ComboNamespaceKey(GLOABL_STATE, DKG_GENESIS_PUB_KEY)); len(gpk) == 0 {
+		if err := txn.SetKey(GLOABL_STATE, DKG_GENESIS_PUB_KEY, epoch.DkgPub); err != nil {
+			return err
+		}
+		if err := txn.SetKey(GLOABL_STATE, DKG_GENESIS_PUB_COMMITS, epoch.DkgCommits); err != nil {
+			return err
+		}
+	}
+
 	// Delete old epoch validators
-	err := txn.DeletekeysByPrefix([]byte("G_validator"))
+	err := txn.DeletekeysByPrefix([]byte("_contract___g_validator"))
 	if err != nil {
 		return err
 	}
 
 	// Save new epoch validators
 	for i, v := range epoch.Validators {
-		if err = types.TxnSetProtoMessage(txn, []byte("G_validator"+fmt.Sprint(i)), v); err != nil {
+		if err = types.TxnSetProtoMessage(txn, []byte("_contract___g_validator"+fmt.Sprint(i)), v); err != nil {
 			return err
 		}
 	}

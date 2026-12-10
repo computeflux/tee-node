@@ -8,7 +8,7 @@ import (
 	"github.com/centrifuge/go-substrate-rpc-client/v4/types"
 	"github.com/computeflux/tee-provider/config"
 	"github.com/computeflux/tee-provider/pkg/chains/revive/subnet"
-	"github.com/computeflux/tee-provider/pkg/types/chaintypes"
+	"github.com/computeflux/tee-provider/pkg/chaintypes"
 	chain "github.com/wetee-dao/ink.go"
 	"github.com/wetee-dao/ink.go/util"
 )
@@ -18,32 +18,7 @@ func testConfig() chaintypes.ChainConfigType {
 	return config.TestChainConfig
 }
 
-func TestQueryWorkers(t *testing.T) {
-	cfg := testConfig()
-	client, err := chain.InitClient(cfg.Urls, true)
-	if err != nil {
-		panic(err)
-	}
-
-	pk, err := chain.Sr25519PairFromSecret("//Alice", 42)
-	if err != nil {
-		util.LogWithPurple("Sr25519PairFromSecret", err)
-		panic(err)
-	}
-
-	subnetIns, err := subnet.InitSubnetContract(client, cfg.SubnetAddress)
-	if err != nil {
-		util.LogWithPurple("InitSubnetContract", err)
-		panic(err)
-	}
-
-	workers, _, err := subnetIns.QueryWorkers(util.NewNone[uint64](), 100, chain.DefaultParamWithOrigin(pk.AccountID()))
-	if err != nil {
-		util.LogWithPurple("QueryWorkers", err)
-		panic(err)
-	}
-	fmt.Println(workers)
-}
+// workers（QueryWorkers）已从新版 subnet 合约移除；节点发现改走 secrets/boot_nodes。
 
 func TestGetSecrets(t *testing.T) {
 	cfg := testConfig()

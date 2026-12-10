@@ -371,8 +371,8 @@ func TestGqlContractCall(t *testing.T) {
 
 func TestWaitTxStatus_Success(t *testing.T) {
 	responses := []string{
-		`{"data":{"txStatus":"PENDING"}}`,
-		`{"data":{"txStatus":"SUCCESS"}}`,
+		`{"errors":[{"message":"tx not found"}]}`,
+		`{"data":{"tx_detail":{"success":true,"code":0}}}`,
 	}
 	i := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -391,7 +391,7 @@ func TestWaitTxStatus_Success(t *testing.T) {
 
 func TestWaitTxStatus_Failed(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"data":{"txStatus":"FAILED"}}`))
+		w.Write([]byte(`{"data":{"tx_detail":{"success":false,"code":7}}}`))
 	}))
 	defer srv.Close()
 
@@ -401,21 +401,22 @@ func TestWaitTxStatus_Failed(t *testing.T) {
 	}
 }
 
-func TestWaitTxStatus_UnknownFinalStatus(t *testing.T) {
-	// 未知状态且不含 PEND 视为成功
+func TestWaitTxStatus_NullDetail(t *testing.T) {
+	// tx_detail 为 null（未落块）→ 继续轮询，最终超时
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"data":{"txStatus":"DONE-ish"}}`))
+		w.Write([]byte(`{"data":{"tx_detail":null}}`))
 	}))
 	defer srv.Close()
 
-	if err := waitTxStatus(srv.URL, "0xhash", 10*time.Second); err != nil {
-		t.Fatal(err)
+	err := waitTxStatus(srv.URL, "0xhash", 50*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "timeout") {
+		t.Fatalf("got %v, want timeout", err)
 	}
 }
 
 func TestWaitTxStatus_Timeout(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"data":{"txStatus":"PENDING"}}`))
+		w.Write([]byte(`{"errors":[{"message":"tx not found"}]}`))
 	}))
 	defer srv.Close()
 

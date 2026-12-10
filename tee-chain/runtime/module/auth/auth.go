@@ -1,8 +1,6 @@
 package auth
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 
 	"github.com/computeflux/tee-provider/tee-chain/runtime/store"
@@ -19,7 +17,13 @@ var (
 type Auth struct {
 	api store.ContractApi
 
-	config        *store.StoreValue[AuthConfig]
+	config *store.StoreValue[AuthConfig]
+	// secrets 是门限加密的 auth 业务敏感配置 blob（密文 + Version）。
+	// 明文（SMTP 密码/OAuth secret）永不落链；验证节点凑齐门限份额解密。
+	secrets *store.StoreValue[EncryptedAuthSecrets]
+	// seed 是门限密封的 auth seed（密文 + seedCheck）。明文 seed 永不落链；
+	// 只有凑齐 DKG 门限份额的节点集合才能重建（见 docs/encryption-design.md §4）。
+	seed          *store.StoreValue[AuthSeedStore]
 	users         *store.StoreMapping[[]byte, UserInfo]
 	shareRoots    *store.StoreMapping[[]byte, []byte]
 	recoveries    *store.StoreMapping[[]byte, RecoveryConfig]
@@ -110,77 +114,102 @@ func (a AuthMutation) CompleteRecovery(emailHash []byte, newShareRoot []byte) er
 
 // ── Config ─────────────────────────────────────────────────
 
+// SetConfig 设置 Auth 业务配置（只含非敏感字段；敏感材料走 SetSecrets 密文 blob）。
+//
+// 首次调用由任意调用方初始化；后续更新仅系统调用。合约只搬运确定性字节，
+// 共识路径不产生随机。业务配置与密文 secrets（secrets store）、seed（seedStore）
+// 分存三个存储，互不覆盖。
 func (a AuthMutation) SetConfig(
 	smtpHost string, smtpPort uint32,
-	smtpUser, smtpPwd, smtpFrom, smtpFromName string, mockEmail bool,
-	googleID, googleSecret, googleRedirect string,
-	githubID, githubSecret, githubRedirect string,
-	twitterID, twitterSecret, twitterRedirect string,
+	smtpUser, smtpFrom, smtpFromName string, mockEmail bool,
+	googleID, googleRedirect string,
+	githubID, githubRedirect string,
+	twitterID, twitterRedirect string,
 ) error {
 	existing, err := a.config.Get(a.api.GetTxn())
-	if err == nil && existing != nil {
+	if err != nil {
+		return err
+	}
+	if existing != nil {
 		if !a.api.CallbySystem() {
 			return errors.New("auth config already set, only system can update")
 		}
-
-		// system 调用：保留原有的 JWTSecret 和 SeedSecret，更新其他字段
-		cfg := AuthConfig{
-			JWTSecret:           existing.JWTSecret,
-			SeedSecret:          existing.SeedSecret,
-			SMTPHost:            smtpHost,
-			SMTPPort:            smtpPort,
-			SMTPUser:            smtpUser,
-			SMTPPassword:        smtpPwd,
-			SMTPFrom:            smtpFrom,
-			SMTPFromName:        smtpFromName,
-			MockEmail:           mockEmail,
-			OTPLength:           existing.OTPLength,
-			OTPTTLMins:          existing.OTPTTLMins,
-			GoogleClientID:      googleID,
-			GoogleClientSecret:  googleSecret,
-			GoogleRedirectURL:   googleRedirect,
-			GitHubClientID:      githubID,
-			GitHubClientSecret:  githubSecret,
-			GitHubRedirectURL:   githubRedirect,
-			TwitterClientID:     twitterID,
-			TwitterClientSecret: twitterSecret,
-			TwitterRedirectURL:  twitterRedirect,
-		}
-		return a.config.Set(a.api.GetTxn(), cfg)
-	}
-
-	jwtSecret := make([]byte, 32)
-	seedSecret := make([]byte, 32)
-	if _, err := rand.Read(jwtSecret); err != nil {
-		return err
-	}
-	if _, err := rand.Read(seedSecret); err != nil {
-		return err
 	}
 
 	cfg := AuthConfig{
-		JWTSecret:           hex.EncodeToString(jwtSecret),
-		SeedSecret:          hex.EncodeToString(seedSecret),
-		SMTPHost:            smtpHost,
-		SMTPPort:            smtpPort,
-		SMTPUser:            smtpUser,
-		SMTPPassword:        smtpPwd,
-		SMTPFrom:            smtpFrom,
-		SMTPFromName:        smtpFromName,
-		MockEmail:           mockEmail,
-		OTPLength:           6,
-		OTPTTLMins:          5,
-		GoogleClientID:      googleID,
-		GoogleClientSecret:  googleSecret,
-		GoogleRedirectURL:   googleRedirect,
-		GitHubClientID:      githubID,
-		GitHubClientSecret:  githubSecret,
-		GitHubRedirectURL:   githubRedirect,
-		TwitterClientID:     twitterID,
-		TwitterClientSecret: twitterSecret,
-		TwitterRedirectURL:  twitterRedirect,
+		SMTPHost:           smtpHost,
+		SMTPPort:           smtpPort,
+		SMTPUser:           smtpUser,
+		SMTPFrom:           smtpFrom,
+		SMTPFromName:       smtpFromName,
+		MockEmail:          mockEmail,
+		OTPLength:          6,
+		OTPTTLMins:         5,
+		GoogleClientID:     googleID,
+		GoogleRedirectURL:  googleRedirect,
+		GitHubClientID:     githubID,
+		GitHubRedirectURL:  githubRedirect,
+		TwitterClientID:    twitterID,
+		TwitterRedirectURL: twitterRedirect,
 	}
 	return a.config.Set(a.api.GetTxn(), cfg)
+}
+
+// SetSecrets 写入门限加密的业务敏感配置密文 blob（EncCmt/EncScrt 由服务层
+// 用当前 epoch DKG 群公钥 EncryptSecret 生成；Version 由合约自增）。
+//
+// 首次写入任意调用方可初始化；后续更新仅系统调用（与 SetConfig 同权限模型）。
+// 明文 secrets 永不落链；验证节点经 P2P 门限解密还原（docs/encryption-design.md §6）。
+func (a AuthMutation) SetSecrets(encCmt []byte, encScrt [][]byte) error {
+	if len(encCmt) == 0 || len(encScrt) == 0 {
+		return errors.New("auth secrets ciphertext cannot be empty")
+	}
+	existing, err := a.secrets.Get(a.api.GetTxn())
+	if err != nil {
+		return err
+	}
+	if existing != nil && !a.api.CallbySystem() {
+		return errors.New("auth secrets already set, only system can update")
+	}
+
+	version := uint32(1)
+	if existing != nil {
+		version = existing.Version + 1 // 版本递增：服务层据此失效缓存
+	}
+	return a.secrets.Set(a.api.GetTxn(), EncryptedAuthSecrets{
+		Version: version,
+		EncCmt:  encCmt,
+		EncScrt: encScrt,
+	})
+}
+
+// GetSecrets 读取门限加密的业务敏感配置密文 blob。仅系统调用可读
+// （节点内部门限解密用）；未设置时返回 nil。
+func (a AuthSecret) GetSecrets() (*EncryptedAuthSecrets, error) {
+	if !a.api.CallbySystem() {
+		return nil, errors.New("auth secrets can only be read by system")
+	}
+	return a.secrets.Get(a.api.GetTxn())
+}
+
+// SetSeed 写入密封的 auth seed（密文 + seedCheck）。仅系统调用（caller == sudo
+// == DKG 群公钥）可写；首次设置后不可变更（seed 一次设定，长期有效，见方案 §3）。
+func (a AuthMutation) SetSeed(encCmt []byte, encScrt [][]byte, seedCheck []byte) error {
+	if !a.api.CallbySystem() {
+		return errors.New("auth seed can only be set by system")
+	}
+	existing, err := a.seed.Get(a.api.GetTxn())
+	if err != nil {
+		return err
+	}
+	if existing != nil {
+		return errors.New("auth seed already set")
+	}
+	return a.seed.Set(a.api.GetTxn(), AuthSeedStore{
+		RawEncCmt:  encCmt,
+		RawEncScrt: encScrt,
+		SeedCheck:  seedCheck,
+	})
 }
 
 func (a AuthQuery) GetConfig() (*AuthConfig, error) {
@@ -193,28 +222,23 @@ func (a AuthQuery) GetConfig() (*AuthConfig, error) {
 		return nil, nil
 	}
 
-	// 脱敏：隐藏敏感字段
+	// 对外查询只含非敏感字段（敏感材料在密文 secrets store，不可读明文），
+	// 仅对 SMTPUser 做展示脱敏。
 	masked := &AuthConfig{
-		JWTSecret:           maskIfNonEmpty(cfg.JWTSecret),
-		SeedSecret:          maskIfNonEmpty(cfg.SeedSecret),
-		SMTPHost:            cfg.SMTPHost,
-		SMTPPort:            cfg.SMTPPort,
-		SMTPUser:            maskIfNonEmpty(cfg.SMTPUser),
-		SMTPPassword:        maskIfNonEmpty(cfg.SMTPPassword),
-		SMTPFrom:            cfg.SMTPFrom,
-		SMTPFromName:        cfg.SMTPFromName,
-		MockEmail:           cfg.MockEmail,
-		OTPLength:           cfg.OTPLength,
-		OTPTTLMins:          cfg.OTPTTLMins,
-		GoogleClientID:      cfg.GoogleClientID,
-		GoogleClientSecret:  maskIfNonEmpty(cfg.GoogleClientSecret),
-		GoogleRedirectURL:   cfg.GoogleRedirectURL,
-		GitHubClientID:      cfg.GitHubClientID,
-		GitHubClientSecret:  maskIfNonEmpty(cfg.GitHubClientSecret),
-		GitHubRedirectURL:   cfg.GitHubRedirectURL,
-		TwitterClientID:     cfg.TwitterClientID,
-		TwitterClientSecret: maskIfNonEmpty(cfg.TwitterClientSecret),
-		TwitterRedirectURL:  cfg.TwitterRedirectURL,
+		SMTPHost:           cfg.SMTPHost,
+		SMTPPort:           cfg.SMTPPort,
+		SMTPUser:           maskIfNonEmpty(cfg.SMTPUser),
+		SMTPFrom:           cfg.SMTPFrom,
+		SMTPFromName:       cfg.SMTPFromName,
+		MockEmail:          cfg.MockEmail,
+		OTPLength:          cfg.OTPLength,
+		OTPTTLMins:         cfg.OTPTTLMins,
+		GoogleClientID:     cfg.GoogleClientID,
+		GoogleRedirectURL:  cfg.GoogleRedirectURL,
+		GitHubClientID:     cfg.GitHubClientID,
+		GitHubRedirectURL:  cfg.GitHubRedirectURL,
+		TwitterClientID:    cfg.TwitterClientID,
+		TwitterRedirectURL: cfg.TwitterRedirectURL,
 	}
 	return masked, nil
 }
@@ -231,6 +255,15 @@ func maskIfNonEmpty(s string) string {
 
 func (a AuthSecret) GetConfig() (*AuthConfig, error) {
 	return a.config.Get(a.api.GetTxn())
+}
+
+// GetSeed 读取密封的 auth seed（密文 + seedCheck）。仅系统调用（节点内部
+// 门限解密用）可读；DKG 未就绪（密文未写）时返回 nil。
+func (a AuthSecret) GetSeed() (*AuthSeedStore, error) {
+	if !a.api.CallbySystem() {
+		return nil, errors.New("auth seed can only be read by system")
+	}
+	return a.seed.Get(a.api.GetTxn())
 }
 
 // ── Encrypted AuthUser / EncryptedKey ─────────────────────

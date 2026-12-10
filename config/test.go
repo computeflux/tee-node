@@ -1,8 +1,8 @@
 package config
 
 import (
-	"github.com/computeflux/tee-provider/pkg/types/chaintypes"
-	"github.com/computeflux/tee-provider/pkg/types/crypto"
+	"github.com/computeflux/tee-provider/pkg/chaintypes"
+	"github.com/computeflux/tee-provider/pkg/crypto"
 )
 
 var TestChainConfig = chaintypes.ChainConfigType{
@@ -10,8 +10,8 @@ var TestChainConfig = chaintypes.ChainConfigType{
 	ChainType:     "substrate",
 	Cipher:        crypto.SuiteEd25519,
 	Urls:          []string{"wss://asset-hub-paseo-rpc.n.dwellir.com", "wss://sys.turboflakes.io/asset-hub-paseo"},
-	SubnetAddress: "0x0d6dd3a07e04879d59fd2ed3967946a29f960e7e",
-	TokenAddress:  "0xff9b30b99f1e5a24664b0eda2f24cd465cb60ea6",
+	SubnetAddress: "0x36b1c4d17d476f2bc0e8c07835d9a74c9263b34d",
+	TokenAddress:  "0x4734dfdb6d3bbfa5ee34fa0424f084e819f0a742",
 	NetworkLabel:  "Paseo (Asset Hub)",
 }
 
@@ -35,7 +35,7 @@ var BaseTestChainConfig = chaintypes.ChainConfigType{
 		"https://base-sepolia-rpc.publicnode.com",
 		"https://rpc.sepolia-base.org",
 	},
-	TokenAddress: "0xC7701fC65125C0a5cdBc760806F8fCf33D2aD2E0",
-	BLSAddress:   "0xA063B04Ff5895B36237A358a7369351cF551e156",
+	// TokenAddress: "0xC7701fC65125C0a5cdBc760806F8fCf33D2aD2E0",
+	// BLSAddress:   "0xA063B04Ff5895B36237A358a7369351cF551e156",
 	NetworkLabel: "Base Testnet",
 }

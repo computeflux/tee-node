@@ -93,29 +93,36 @@ func (g GatewayMutation) WithdrawalCancelled(nonce uint64) error {
 		return fmt.Errorf("WithdrawalCancelled: get withdraw apply: %w", err)
 	}
 	if wa == nil {
-		return fmt.Errorf("WithdrawalCancelled: withdraw apply not found")
+		// 主链事件可能早于/不属于本子网状态（新链重放主链历史事件、状态迁移等）。
+		// 没有提现记录就没有需要归还的 credits，跳过而不是让整块失败。
+		fmt.Printf("WithdrawalCancelled: withdraw %d not found on this subnet, skip\n", nonce)
+		return nil
 	}
 	if wa.Status != WithdrawPending {
-		return fmt.Errorf("WithdrawalCancelled: withdraw status is not pending")
+		// 已 Done / 已 Cancelled：不重复加回 credits，也不阻断区块。
+		fmt.Printf("WithdrawalCancelled: withdraw %d status=%d is not pending, skip\n", nonce, wa.Status)
+		return nil
 	}
 
-	providerIDPtr, err := g.providerByOwner.Get(txn, wa.User)
-	if err != nil || providerIDPtr == nil {
-		return ErrProviderNotFound
-	}
-	providerID := *providerIDPtr
+	if wa.Credit.Int != nil {
+		providerIDPtr, err := g.providerByOwner.Get(txn, wa.User)
+		if err != nil || providerIDPtr == nil {
+			return ErrProviderNotFound
+		}
+		providerID := *providerIDPtr
 
-	pb, err := g.providerCredits.Get(txn, providerID)
-	if err != nil || pb == nil {
-		return ErrProviderNotFound
-	}
+		pb, err := g.providerCredits.Get(txn, providerID)
+		if err != nil || pb == nil {
+			return ErrProviderNotFound
+		}
 
-	amount := wa.Credit.Int.Uint64()
-	*pb += amount
-	if err := g.providerCredits.Set(txn, providerID, *pb); err != nil {
-		return fmt.Errorf("WithdrawalCancelled: restore provider credits: %w", err)
+		amount := wa.Credit.Int.Uint64()
+		*pb += amount
+		if err := g.providerCredits.Set(txn, providerID, *pb); err != nil {
+			return fmt.Errorf("WithdrawalCancelled: restore provider credits: %w", err)
+		}
+		emitBalanceChange(g.api, "merchant", wa.User, amount, false)
 	}
-	emitBalanceChange(g.api, "merchant", wa.User, amount, false)
 
 	return g.updateWithdrawStatus(nonce, WithdrawCancelled)
 }
@@ -128,6 +135,26 @@ func (g GatewayMutation) updateWithdrawStatus(nonce uint64, status WithdrawStatu
 	}
 
 	txn := g.api.GetTxn()
+	wa, err := g.withdrawNonces.Get(txn, nonce)
+	if err != nil {
+		return fmt.Errorf("updateWithdrawStatus: get withdraw apply: %w", err)
+	}
+	if wa == nil {
+		// 主链事件可能引用本子网不存在的提现（新链重放历史事件、状态迁移等）。
+		// 没有可更新的记录时跳过并告警，避免 FinalizeBlock 失败导致链停摆。
+		fmt.Printf("updateWithdrawStatus: withdraw %d not found on this subnet, skip status=%d\n", nonce, status)
+		return nil
+	}
+	if wa.Status == status {
+		return nil // 幂等：重复事件不重复写
+	}
+	if wa.Status != WithdrawPending {
+		// Done ↔ Cancelled 状态冲突（历史重放/跨链 id 复用时可能出现）：
+		// 不覆盖已有终态，避免错误地改变提现结果。
+		fmt.Printf("updateWithdrawStatus: withdraw %d status=%d cannot change to %d, skip\n", nonce, wa.Status, status)
+		return nil
+	}
+
 	if err := g.withdrawNonces.UpdateFn(txn, nonce, func(wa *WithdrawApply) {
 		wa.Status = status
 	}); err != nil {

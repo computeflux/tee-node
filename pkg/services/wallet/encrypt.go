@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/computeflux/tee-provider/pkg/types"
+	types "github.com/computeflux/tee-provider/pkg/storage"
 	ethcrypto "github.com/ethereum/go-ethereum/crypto"
 )
 

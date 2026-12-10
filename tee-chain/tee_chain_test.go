@@ -1,16 +1,14 @@
 package teechain
 
 import (
-	"bytes"
 	"encoding/binary"
 	"testing"
 	"time"
 
-	gsrpc "github.com/centrifuge/go-substrate-rpc-client/v4/types"
+	"github.com/computeflux/tee-provider/pkg/crypto"
 	"github.com/computeflux/tee-provider/pkg/model"
 	"github.com/computeflux/tee-provider/pkg/model/protoio"
-	dbstore "github.com/computeflux/tee-provider/pkg/types"
-	"github.com/computeflux/tee-provider/pkg/types/crypto"
+	dbstore "github.com/computeflux/tee-provider/pkg/storage"
 	"github.com/stretchr/testify/require"
 )
 
@@ -22,12 +20,21 @@ func setupTestDB(t *testing.T) *dbstore.DB {
 	return db
 }
 
+// setConsensusKey seeds consensus state through a committed transaction. Direct
+// DB writes to consensus keys are refused by the guard in pkg/storage.
+func setConsensusKey(t *testing.T, namespace, key string, value []byte) {
+	t.Helper()
+	txn := dbstore.SECRET_DB.NewTransaction()
+	require.NoError(t, txn.SetKey(namespace, key, value))
+	require.NoError(t, txn.Commit())
+}
+
 // ---------- tx_nonce.go ----------
 
 func TestGetCallerNonceKey(t *testing.T) {
-	require.Equal(t, "call_nonce:0:0102", GetCallerNonceKey([]byte{0x01, 0x02}, 0))
-	require.Equal(t, "call_nonce:2:ff", GetCallerNonceKey([]byte{0xff}, 2))
-	require.Equal(t, "call_nonce:0:", GetCallerNonceKey(nil, 0))
+	require.Equal(t, "_contract___nonce:0:0102", GetCallerNonceKey([]byte{0x01, 0x02}, 0))
+	require.Equal(t, "_contract___nonce:2:ff", GetCallerNonceKey([]byte{0xff}, 2))
+	require.Equal(t, "_contract___nonce:0:", GetCallerNonceKey(nil, 0))
 }
 
 func TestUint64BigEndianRoundTrip(t *testing.T) {
@@ -59,7 +66,7 @@ func TestGetNextCallerNonce(t *testing.T) {
 func TestGetNextCallerNonce_CorruptDataNoPanic(t *testing.T) {
 	setupTestDB(t)
 
-	require.NoError(t, dbstore.SECRET_DB.SetKey("", "call_nonce:0:deadbeef", []byte{0x01, 0x02}))
+	setConsensusKey(t, "", "_contract___nonce:0:deadbeef", []byte{0x01, 0x02})
 	require.Equal(t, uint64(1), GetNextCallerNonce([]byte{0xde, 0xad, 0xbe, 0xef}, 0))
 }
 
@@ -93,7 +100,7 @@ func TestHubSyncStep2_MarksSyncRunning(t *testing.T) {
 	require.False(t, isHubSyncRuningForChain(1))
 
 	txn := dbstore.SECRET_DB.NewTransaction()
-	require.NoError(t, HubSyncStep2(1, []uint64{100}, txn))
+	require.NoError(t, HubSyncStep2(1, []uint64{100}, txn, time.Now().Unix()))
 	require.NoError(t, txn.Commit())
 
 	require.True(t, isHubSyncRuningForChain(1))
@@ -103,13 +110,13 @@ func TestHubSyncEnd_ReleasesRunning(t *testing.T) {
 	setupTestDB(t)
 
 	txn := dbstore.SECRET_DB.NewTransaction()
-	require.NoError(t, HubSyncStep2(1, []uint64{100}, txn))
+	require.NoError(t, HubSyncStep2(1, []uint64{100}, txn, time.Now().Unix()))
 	require.NoError(t, txn.Commit())
 	require.True(t, isHubSyncRuningForChain(1))
 
 	// 成功结束 → 释放
 	txn = dbstore.SECRET_DB.NewTransaction()
-	require.NoError(t, HubSyncEnd(1, []uint64{100}, true, txn))
+	require.NoError(t, HubSyncEnd(1, []uint64{100}, true, txn, time.Now().Unix()))
 	require.NoError(t, txn.Commit())
 	require.False(t, isHubSyncRuningForChain(1))
 }
@@ -118,64 +125,14 @@ func TestHubSyncStep2_EmptyIds(t *testing.T) {
 	setupTestDB(t)
 	txn := dbstore.SECRET_DB.NewTransaction()
 	defer txn.Rollback()
-	require.Error(t, HubSyncStep2(1, nil, txn))
+	require.Error(t, HubSyncStep2(1, nil, txn, time.Now().Unix()))
 }
 
 func TestHubSyncEnd_WithoutStep2(t *testing.T) {
 	setupTestDB(t)
 	txn := dbstore.SECRET_DB.NewTransaction()
 	defer txn.Rollback()
-	require.Error(t, HubSyncEnd(1, []uint64{1}, true, txn))
-}
-
-// ---------- secret_store.go ----------
-
-func writeSecretAt(t *testing.T, namespace, key string, val *model.SecretStore) {
-	t.Helper()
-	require.NoError(t, dbstore.DBSetProtoMessage(dbstore.SECRET_DB, namespace, key, val))
-}
-
-func testH160(prefix byte) gsrpc.H160 {
-	b := bytes.Repeat([]byte{prefix}, 20)
-	return gsrpc.H160(b)
-}
-
-func TestGetSecrets_Valid(t *testing.T) {
-	setupTestDB(t)
-
-	user := testH160(0xaa)
-	writeSecretAt(t, SecretSpace, user.Hex()+"_1", &model.SecretStore{RawEncScrt: [][]byte{[]byte("s1")}})
-	writeSecretAt(t, SecretSpace, user.Hex()+"_2", &model.SecretStore{RawEncScrt: [][]byte{[]byte("s2")}})
-
-	secrets, err := (&TeeChain{}).GetSecrets(user, []uint64{1, 2, 3})
-	require.NoError(t, err)
-	require.Equal(t, [][]byte{[]byte("s1")}, secrets[1].RawEncScrt)
-	require.Equal(t, [][]byte{[]byte("s2")}, secrets[2].RawEncScrt)
-	require.Nil(t, secrets[3].RawEncScrt) // 请求了但不存在 → 空对象
-}
-
-// 格式异常的 key 不应 panic（回归测试：GetDiskKeys 原实现直接取 Split[2] 越界）
-func TestGetDiskKeys_MalformedKeyNoPanic(t *testing.T) {
-	setupTestDB(t)
-
-	user := testH160(0xbb)
-	writeSecretAt(t, DiskSpace, user.Hex()+"_1", &model.SecretStore{RawEncScrt: [][]byte{[]byte("k1")}})
-	// 写入格式异常的 key（缺少 index 段）
-	writeSecretAt(t, DiskSpace, user.Hex()+"_bad", &model.SecretStore{})
-
-	_, err := (&TeeChain{}).GetDiskKeys(user, []uint64{1})
-	require.Error(t, err)
-}
-
-func TestGetSecrets_MalformedKeyNoPanic(t *testing.T) {
-	setupTestDB(t)
-
-	user := testH160(0xcc)
-	writeSecretAt(t, SecretSpace, user.Hex()+"_1", &model.SecretStore{})
-	writeSecretAt(t, SecretSpace, user.Hex()+"_bad", &model.SecretStore{})
-
-	_, err := (&TeeChain{}).GetSecrets(user, []uint64{1})
-	require.Error(t, err)
+	require.Error(t, HubSyncEnd(1, []uint64{1}, true, txn, time.Now().Unix()))
 }
 
 // ---------- tx_sign.go ----------

@@ -11,17 +11,11 @@ import (
 // Encode SCALE 编码 AuthConfig。
 func (v *AuthConfig) Encode() ([]byte, error) {
 	var buf []byte
-	buf = store.EncodeCompact(buf, uint64(len(v.JWTSecret)))
-	buf = append(buf, v.JWTSecret...)
-	buf = store.EncodeCompact(buf, uint64(len(v.SeedSecret)))
-	buf = append(buf, v.SeedSecret...)
 	buf = store.EncodeCompact(buf, uint64(len(v.SMTPHost)))
 	buf = append(buf, v.SMTPHost...)
 	buf = binary.LittleEndian.AppendUint32(buf, uint32(v.SMTPPort))
 	buf = store.EncodeCompact(buf, uint64(len(v.SMTPUser)))
 	buf = append(buf, v.SMTPUser...)
-	buf = store.EncodeCompact(buf, uint64(len(v.SMTPPassword)))
-	buf = append(buf, v.SMTPPassword...)
 	buf = store.EncodeCompact(buf, uint64(len(v.SMTPFrom)))
 	buf = append(buf, v.SMTPFrom...)
 	buf = store.EncodeCompact(buf, uint64(len(v.SMTPFromName)))
@@ -35,20 +29,14 @@ func (v *AuthConfig) Encode() ([]byte, error) {
 	buf = binary.LittleEndian.AppendUint32(buf, uint32(v.OTPTTLMins))
 	buf = store.EncodeCompact(buf, uint64(len(v.GoogleClientID)))
 	buf = append(buf, v.GoogleClientID...)
-	buf = store.EncodeCompact(buf, uint64(len(v.GoogleClientSecret)))
-	buf = append(buf, v.GoogleClientSecret...)
 	buf = store.EncodeCompact(buf, uint64(len(v.GoogleRedirectURL)))
 	buf = append(buf, v.GoogleRedirectURL...)
 	buf = store.EncodeCompact(buf, uint64(len(v.GitHubClientID)))
 	buf = append(buf, v.GitHubClientID...)
-	buf = store.EncodeCompact(buf, uint64(len(v.GitHubClientSecret)))
-	buf = append(buf, v.GitHubClientSecret...)
 	buf = store.EncodeCompact(buf, uint64(len(v.GitHubRedirectURL)))
 	buf = append(buf, v.GitHubRedirectURL...)
 	buf = store.EncodeCompact(buf, uint64(len(v.TwitterClientID)))
 	buf = append(buf, v.TwitterClientID...)
-	buf = store.EncodeCompact(buf, uint64(len(v.TwitterClientSecret)))
-	buf = append(buf, v.TwitterClientSecret...)
 	buf = store.EncodeCompact(buf, uint64(len(v.TwitterRedirectURL)))
 	buf = append(buf, v.TwitterRedirectURL...)
 	return buf, nil
@@ -57,24 +45,6 @@ func (v *AuthConfig) Encode() ([]byte, error) {
 // Decode SCALE 解码 AuthConfig。
 func (v *AuthConfig) Decode(data []byte) (int, error) {
 	off := 0
-	{
-		n, sz := store.DecodeCompact(data[off:])
-		off += sz
-		if off+int(n) > len(data) {
-			return 0, fmt.Errorf("EOF reading JWTSecret")
-		}
-		v.JWTSecret = string(data[off : off+int(n)])
-		off += int(n)
-	}
-	{
-		n, sz := store.DecodeCompact(data[off:])
-		off += sz
-		if off+int(n) > len(data) {
-			return 0, fmt.Errorf("EOF reading SeedSecret")
-		}
-		v.SeedSecret = string(data[off : off+int(n)])
-		off += int(n)
-	}
 	{
 		n, sz := store.DecodeCompact(data[off:])
 		off += sz
@@ -96,15 +66,6 @@ func (v *AuthConfig) Decode(data []byte) (int, error) {
 			return 0, fmt.Errorf("EOF reading SMTPUser")
 		}
 		v.SMTPUser = string(data[off : off+int(n)])
-		off += int(n)
-	}
-	{
-		n, sz := store.DecodeCompact(data[off:])
-		off += sz
-		if off+int(n) > len(data) {
-			return 0, fmt.Errorf("EOF reading SMTPPassword")
-		}
-		v.SMTPPassword = string(data[off : off+int(n)])
 		off += int(n)
 	}
 	{
@@ -153,15 +114,6 @@ func (v *AuthConfig) Decode(data []byte) (int, error) {
 		n, sz := store.DecodeCompact(data[off:])
 		off += sz
 		if off+int(n) > len(data) {
-			return 0, fmt.Errorf("EOF reading GoogleClientSecret")
-		}
-		v.GoogleClientSecret = string(data[off : off+int(n)])
-		off += int(n)
-	}
-	{
-		n, sz := store.DecodeCompact(data[off:])
-		off += sz
-		if off+int(n) > len(data) {
 			return 0, fmt.Errorf("EOF reading GoogleRedirectURL")
 		}
 		v.GoogleRedirectURL = string(data[off : off+int(n)])
@@ -174,15 +126,6 @@ func (v *AuthConfig) Decode(data []byte) (int, error) {
 			return 0, fmt.Errorf("EOF reading GitHubClientID")
 		}
 		v.GitHubClientID = string(data[off : off+int(n)])
-		off += int(n)
-	}
-	{
-		n, sz := store.DecodeCompact(data[off:])
-		off += sz
-		if off+int(n) > len(data) {
-			return 0, fmt.Errorf("EOF reading GitHubClientSecret")
-		}
-		v.GitHubClientSecret = string(data[off : off+int(n)])
 		off += int(n)
 	}
 	{
@@ -207,18 +150,65 @@ func (v *AuthConfig) Decode(data []byte) (int, error) {
 		n, sz := store.DecodeCompact(data[off:])
 		off += sz
 		if off+int(n) > len(data) {
-			return 0, fmt.Errorf("EOF reading TwitterClientSecret")
+			return 0, fmt.Errorf("EOF reading TwitterRedirectURL")
 		}
-		v.TwitterClientSecret = string(data[off : off+int(n)])
+		v.TwitterRedirectURL = string(data[off : off+int(n)])
+		off += int(n)
+	}
+	return off, nil
+}
+
+// Encode SCALE 编码 AuthSeedStore。
+func (v *AuthSeedStore) Encode() ([]byte, error) {
+	var buf []byte
+	buf = store.EncodeCompact(buf, uint64(len(v.RawEncCmt)))
+	buf = append(buf, v.RawEncCmt...)
+	buf = store.EncodeCompact(buf, uint64(len(v.RawEncScrt)))
+	for _, item := range v.RawEncScrt {
+		buf = store.EncodeCompact(buf, uint64(len(item)))
+		buf = append(buf, item...)
+	}
+	buf = store.EncodeCompact(buf, uint64(len(v.SeedCheck)))
+	buf = append(buf, v.SeedCheck...)
+	return buf, nil
+}
+
+// Decode SCALE 解码 AuthSeedStore。
+func (v *AuthSeedStore) Decode(data []byte) (int, error) {
+	off := 0
+	{
+		n, sz := store.DecodeCompact(data[off:])
+		off += sz
+		if off+int(n) > len(data) {
+			return 0, fmt.Errorf("EOF reading RawEncCmt")
+		}
+		v.RawEncCmt = make([]byte, n)
+		copy(v.RawEncCmt, data[off:off+int(n)])
 		off += int(n)
 	}
 	{
 		n, sz := store.DecodeCompact(data[off:])
 		off += sz
-		if off+int(n) > len(data) {
-			return 0, fmt.Errorf("EOF reading TwitterRedirectURL")
+		v.RawEncScrt = make([][]byte, n)
+		for i := uint64(0); i < n; i++ {
+			ln, lsz := store.DecodeCompact(data[off:])
+			off += lsz
+			if off+int(ln) > len(data) {
+				return 0, fmt.Errorf("EOF reading RawEncScrt[%d]", i)
+			}
+			v.RawEncScrt[i] = make([]byte, ln)
+			copy(v.RawEncScrt[i], data[off:off+int(ln)])
+			off += int(ln)
 		}
-		v.TwitterRedirectURL = string(data[off : off+int(n)])
+	}
+	{
+		n, sz := store.DecodeCompact(data[off:])
+		off += sz
+		if off+int(n) > len(data) {
+			return 0, fmt.Errorf("EOF reading SeedCheck")
+		}
+		v.SeedCheck = make([]byte, n)
+		copy(v.SeedCheck, data[off:off+int(n)])
 		off += int(n)
 	}
 	return off, nil
@@ -255,6 +245,56 @@ func (v *AuthUserRecord) Decode(data []byte) (int, error) {
 		v.Ciphertext = make([]byte, n)
 		copy(v.Ciphertext, data[off:off+int(n)])
 		off += int(n)
+	}
+	return off, nil
+}
+
+// Encode SCALE 编码 EncryptedAuthSecrets。
+func (v *EncryptedAuthSecrets) Encode() ([]byte, error) {
+	var buf []byte
+	buf = binary.LittleEndian.AppendUint32(buf, uint32(v.Version))
+	buf = store.EncodeCompact(buf, uint64(len(v.EncCmt)))
+	buf = append(buf, v.EncCmt...)
+	buf = store.EncodeCompact(buf, uint64(len(v.EncScrt)))
+	for _, item := range v.EncScrt {
+		buf = store.EncodeCompact(buf, uint64(len(item)))
+		buf = append(buf, item...)
+	}
+	return buf, nil
+}
+
+// Decode SCALE 解码 EncryptedAuthSecrets。
+func (v *EncryptedAuthSecrets) Decode(data []byte) (int, error) {
+	off := 0
+	if off+4 > len(data) {
+		return 0, fmt.Errorf("EOF reading Version")
+	}
+	v.Version = binary.LittleEndian.Uint32(data[off:])
+	off += 4
+	{
+		n, sz := store.DecodeCompact(data[off:])
+		off += sz
+		if off+int(n) > len(data) {
+			return 0, fmt.Errorf("EOF reading EncCmt")
+		}
+		v.EncCmt = make([]byte, n)
+		copy(v.EncCmt, data[off:off+int(n)])
+		off += int(n)
+	}
+	{
+		n, sz := store.DecodeCompact(data[off:])
+		off += sz
+		v.EncScrt = make([][]byte, n)
+		for i := uint64(0); i < n; i++ {
+			ln, lsz := store.DecodeCompact(data[off:])
+			off += lsz
+			if off+int(ln) > len(data) {
+				return 0, fmt.Errorf("EOF reading EncScrt[%d]", i)
+			}
+			v.EncScrt[i] = make([]byte, ln)
+			copy(v.EncScrt[i], data[off:off+int(ln)])
+			off += int(ln)
+		}
 	}
 	return off, nil
 }

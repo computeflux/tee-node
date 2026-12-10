@@ -222,6 +222,7 @@ type LenValue struct {
 
 type ModelInfo struct {
 	Name            string `json:"name"`
+	UpstreamName    string `json:"upstreamName"`
 	ProviderID      int    `json:"providerId"`
 	ModelType       int    `json:"modelType"`
 	Urls            string `json:"urls"`

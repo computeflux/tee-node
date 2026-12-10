@@ -323,3 +323,18 @@ func TestInitAbi(t *testing.T) {
 	_, err = InitAbi([]byte("not json"))
 	require.Error(t, err)
 }
+
+// ---------- 合约命名空间前缀 ----------
+
+// TestStorePfx pins the consensus state-root scope contract: generated store
+// constructors namespace contract state as `_contract_<pkg>` so the state root
+// can scope by a single prefix (see tee-chain/state_root.go).
+func TestStorePfx(t *testing.T) {
+	require.Equal(t, "_contract_", storePfx)
+
+	var buf bytes.Buffer
+	writeConstructor(&buf, "Foo", "NewFoo", "gov", []storeField{
+		{isValue: true, value: storeValueField{name: "config", valType: "uint32", key: "config"}},
+	}, "store.ContractApi", "api")
+	require.Contains(t, buf.String(), `Namespace: "_contract_gov"`)
+}

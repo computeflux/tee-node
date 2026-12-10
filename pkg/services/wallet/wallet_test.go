@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/computeflux/tee-provider/pkg/services/auth"
-	store "github.com/computeflux/tee-provider/pkg/types"
+	store "github.com/computeflux/tee-provider/pkg/storage"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	ethcrypto "github.com/ethereum/go-ethereum/crypto"
@@ -25,8 +25,8 @@ func setupTestWallet(t *testing.T) *WalletService {
 	// 重置并设置测试配置
 	auth.ResetConfigCache()
 	auth.SetCachedConfigForTest(&auth.AuthConfig{
-		JWTSecret:  "test-jwt-secret-32bytes-long!!!",
-		SeedSecret: "test-seed-secret-32bytes-long!!",
+		SeedSecret:    "test-seed-secret-32bytes-long!!",
+		KeyWrapSecret: "test-keywrap-secret-32bytes-long!",
 	})
 
 	return &WalletService{tc: nil}

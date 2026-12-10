@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	dbstore "github.com/computeflux/tee-provider/pkg/types"
-	"github.com/computeflux/tee-provider/pkg/types/chaintypes"
+	"github.com/computeflux/tee-provider/pkg/chaintypes"
+	dbstore "github.com/computeflux/tee-provider/pkg/storage"
 	"github.com/computeflux/tee-provider/pkg/util"
 	"github.com/computeflux/tee-provider/tee-chain/runtime/module"
 	"github.com/computeflux/tee-provider/tee-chain/runtime/module/gateway"

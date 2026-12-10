@@ -38,19 +38,6 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 			return fmt.Errorf("add_deposit: amount: %w", err)
 		}
 		return m.AddDeposit(providerID, amount)
-	case [4]byte{0xe2, 0x1a, 0x50, 0x89}:
-		if err := store.RequireArgLen(args, 2, "add_model_a_p_i_key_ref"); err != nil {
-			return err
-		}
-		modelID, err := store.DecodeScaleArgBytes[uint64](args[0])
-		if err != nil {
-			return fmt.Errorf("add_model_a_p_i_key_ref: modelID: %w", err)
-		}
-		apiKey, err := store.DecodeScaleArgBytes[string](args[1])
-		if err != nil {
-			return fmt.Errorf("add_model_a_p_i_key_ref: apiKey: %w", err)
-		}
-		return m.AddModelAPIKeyRef(modelID, apiKey)
 	case [4]byte{0x0e, 0x41, 0xe1, 0x1e}:
 		if err := store.RequireArgLen(args, 5, "apply_withdraw"); err != nil {
 			return err
@@ -180,19 +167,24 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 			return fmt.Errorf("delete_model: modelID: %w", err)
 		}
 		return m.DeleteModel(modelID)
-	case [4]byte{0x31, 0xdf, 0x1b, 0xb3}:
-		if err := store.RequireArgLen(args, 2, "delete_model_a_p_i_key_ref"); err != nil {
+	case [4]byte{0x54, 0xa2, 0x40, 0x08}:
+		if err := store.RequireArgLen(args, 1, "delete_provider_key"); err != nil {
+			return err
+		}
+		keyID, err := store.DecodeScaleArgBytes[uint64](args[0])
+		if err != nil {
+			return fmt.Errorf("delete_provider_key: keyID: %w", err)
+		}
+		return m.DeleteProviderKey(keyID)
+	case [4]byte{0x86, 0x76, 0x8e, 0xe6}:
+		if err := store.RequireArgLen(args, 1, "delete_provider_keys_of_model"); err != nil {
 			return err
 		}
 		modelID, err := store.DecodeScaleArgBytes[uint64](args[0])
 		if err != nil {
-			return fmt.Errorf("delete_model_a_p_i_key_ref: modelID: %w", err)
+			return fmt.Errorf("delete_provider_keys_of_model: modelID: %w", err)
 		}
-		index, err := store.DecodeScaleArgBytes[int](args[1])
-		if err != nil {
-			return fmt.Errorf("delete_model_a_p_i_key_ref: index: %w", err)
-		}
-		return m.DeleteModelAPIKeyRef(modelID, index)
+		return m.DeleteProviderKeysOfModel(modelID)
 	case [4]byte{0x88, 0x0f, 0x81, 0x36}:
 		if err := store.RequireArgLen(args, 1, "delete_route"); err != nil {
 			return err
@@ -230,6 +222,15 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 			return fmt.Errorf("leave_route: routeID: %w", err)
 		}
 		return m.LeaveRoute(modelID, routeID)
+	case [4]byte{0x43, 0xd8, 0xe9, 0xbf}:
+		if err := store.RequireArgLen(args, 1, "put_provider_key"); err != nil {
+			return err
+		}
+		key, err := store.DecodeScaleArgBytes[EncryptedProviderKey](args[0])
+		if err != nil {
+			return fmt.Errorf("put_provider_key: key: %w", err)
+		}
+		return m.PutProviderKey(key)
 	case [4]byte{0x9b, 0x1e, 0x77, 0xa7}:
 		if err := store.RequireArgLen(args, 4, "recharge"); err != nil {
 			return err
@@ -276,37 +277,37 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 		if err != nil {
 			return fmt.Errorf("register_model: name: %w", err)
 		}
-		inputModalities, err := store.DecodeScaleArgBytes[uint8](args[1])
+		upstreamName, err := store.DecodeScaleArgBytes[string](args[1])
+		if err != nil {
+			return fmt.Errorf("register_model: upstreamName: %w", err)
+		}
+		inputModalities, err := store.DecodeScaleArgBytes[uint8](args[2])
 		if err != nil {
 			return fmt.Errorf("register_model: inputModalities: %w", err)
 		}
-		contextLength, err := store.DecodeScaleArgBytes[uint64](args[2])
+		contextLength, err := store.DecodeScaleArgBytes[uint64](args[3])
 		if err != nil {
 			return fmt.Errorf("register_model: contextLength: %w", err)
 		}
-		inPrice, err := store.DecodeScaleArgBytes[uint64](args[3])
+		inPrice, err := store.DecodeScaleArgBytes[uint64](args[4])
 		if err != nil {
 			return fmt.Errorf("register_model: inPrice: %w", err)
 		}
-		cachedPrice, err := store.DecodeScaleArgBytes[uint64](args[4])
+		cachedPrice, err := store.DecodeScaleArgBytes[uint64](args[5])
 		if err != nil {
 			return fmt.Errorf("register_model: cachedPrice: %w", err)
 		}
-		outPrice, err := store.DecodeScaleArgBytes[uint64](args[5])
+		outPrice, err := store.DecodeScaleArgBytes[uint64](args[6])
 		if err != nil {
 			return fmt.Errorf("register_model: outPrice: %w", err)
 		}
-		providerType, err := store.DecodeScaleArgBytes[uint16](args[6])
+		providerType, err := store.DecodeScaleArgBytes[uint16](args[7])
 		if err != nil {
 			return fmt.Errorf("register_model: providerType: %w", err)
 		}
-		uri, err := store.DecodeScaleArgBytes[string](args[7])
+		uri, err := store.DecodeScaleArgBytes[string](args[8])
 		if err != nil {
 			return fmt.Errorf("register_model: uri: %w", err)
-		}
-		apiKeys, err := store.DecodeScaleArgBytes[[]string](args[8])
-		if err != nil {
-			return fmt.Errorf("register_model: apiKeys: %w", err)
 		}
 		maxConcurrency, err := store.DecodeScaleArgBytes[uint32](args[9])
 		if err != nil {
@@ -324,7 +325,7 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 		if err != nil {
 			return fmt.Errorf("register_model: meta: %w", err)
 		}
-		return m.RegisterModel(name, inputModalities, contextLength, inPrice, cachedPrice, outPrice, providerType, uri, apiKeys, maxConcurrency, balance, thinking, meta)
+		return m.RegisterModel(name, upstreamName, inputModalities, contextLength, inPrice, cachedPrice, outPrice, providerType, uri, maxConcurrency, balance, thinking, meta)
 	case [4]byte{0x46, 0x7f, 0x5d, 0xb4}:
 		if err := store.RequireArgLen(args, 2, "report_model"); err != nil {
 			return err
@@ -417,7 +418,7 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 		}
 		return m.UpdateAPIKey(keyHash, rateLimit)
 	case [4]byte{0x1e, 0x9a, 0x0f, 0x5e}:
-		if err := store.RequireArgLen(args, 12, "update_model"); err != nil {
+		if err := store.RequireArgLen(args, 13, "update_model"); err != nil {
 			return err
 		}
 		ID, err := store.DecodeScaleArgBytes[uint64](args[0])
@@ -468,24 +469,11 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 		if err != nil {
 			return fmt.Errorf("update_model: meta: %w", err)
 		}
-		return m.UpdateModel(ID, inputModalities, contextLength, inPrice, cachedPrice, outPrice, providerType, uri, maxConcurrency, balance, thinking, meta)
-	case [4]byte{0x09, 0xb8, 0x76, 0x88}:
-		if err := store.RequireArgLen(args, 3, "update_model_a_p_i_key_ref"); err != nil {
-			return err
-		}
-		modelID, err := store.DecodeScaleArgBytes[uint64](args[0])
+		upstreamName, err := store.DecodeScaleArgBytes[string](args[12])
 		if err != nil {
-			return fmt.Errorf("update_model_a_p_i_key_ref: modelID: %w", err)
+			return fmt.Errorf("update_model: upstreamName: %w", err)
 		}
-		index, err := store.DecodeScaleArgBytes[int](args[1])
-		if err != nil {
-			return fmt.Errorf("update_model_a_p_i_key_ref: index: %w", err)
-		}
-		newApiKey, err := store.DecodeScaleArgBytes[string](args[2])
-		if err != nil {
-			return fmt.Errorf("update_model_a_p_i_key_ref: newApiKey: %w", err)
-		}
-		return m.UpdateModelAPIKeyRef(modelID, index, newApiKey)
+		return m.UpdateModel(ID, inputModalities, contextLength, inPrice, cachedPrice, outPrice, providerType, uri, maxConcurrency, balance, thinking, meta, upstreamName)
 	case [4]byte{0xd3, 0x19, 0x46, 0x45}:
 		if err := store.RequireArgLen(args, 3, "update_model_limits"); err != nil {
 			return err
@@ -1133,27 +1121,28 @@ func (q GatewayQuery) ExecQuery(call store.ContractCall) ([]byte, error) {
 func NewGateway(api store.ContractApi) *Gateway {
 	return &Gateway{
 		api:                   api,
-		credits:               &store.StoreMapping[store.UniAddr, uint64]{Namespace: "gateway", KeyPrefix: "credits_"},
-		credit_useds:          &store.StoreMapping[store.UniAddr, uint64]{Namespace: "gateway", KeyPrefix: "credit_useds_"},
-		modelsV2:              store.NewIndexedList[uint64, ModelInfoV2]("gateway", "models_next_id", "models_"),
-		providers:             store.NewIndexedList[uint64, ProviderInfo]("gateway", "providers_next_id", "providers_"),
-		providerByOwner:       &store.StoreMapping[store.UniAddr, uint64]{Namespace: "gateway", KeyPrefix: "provider_by_owner_"},
-		providerCredits:       &store.StoreMapping[uint64, uint64]{Namespace: "gateway", KeyPrefix: "provider_credit_"},
-		routes:                store.NewIndexedList[uint64, ModelRoute]("gateway", "routes_next_id", "routes_"),
-		modelByRoute:          &store.StoreMapping[uint64, uint64]{Namespace: "gateway", KeyPrefix: "model_by_route_"},
-		modelReports:          store.NewIndexedList[uint64, ModelReport]("gateway", "model_reports_next_id", "model_reports_"),
-		modelAudits:           store.NewIndexedList[uint64, ModelAudit]("gateway", "model_audits_next_id", "model_audits_"),
-		APIKeys:               store.NewIndexedStore[string, APIKeyInfo]("gateway", "api_key_"),
-		APIKeysV2:             store.NewIndexedStore[string, APIKeyInfoV2]("gateway", "v2_api_key_"),
-		rechargeHistory:       store.NewStoreList2D[store.UniAddr, uint32, RechargeRecord]("gateway", "recharge_history_k1_to_id_", "recharge_history_k1_length_", "recharge_history_k2_next_", "recharge_history_store_"),
-		transferHistory:       store.NewStoreList2D[store.UniAddr, uint32, TransferRecord]("gateway", "transfer_history_k1_to_id_", "transfer_history_k1_length_", "transfer_history_k2_next_", "transfer_history_store_"),
-		settlementHistory:     store.NewStoreList2D[uint64, uint32, ProviderSettlementRecord]("gateway", "settlement_history_k1_to_id_", "settlement_history_k1_length_", "settlement_history_k2_next_", "settlement_history_store_"),
-		userSettlementHistory: store.NewStoreList2D[store.UniAddr, uint32, UserSettlementRecord]("gateway", "user_settlement_history_k1_to_id_", "user_settlement_history_k1_length_", "user_settlement_history_k2_next_", "user_settlement_history_store_"),
-		rechargeNonces:        &store.StoreMapping[string, bool]{Namespace: "gateway", KeyPrefix: "recharge_nonces_"},
-		settledNonces:         &store.StoreMapping[string, bool]{Namespace: "gateway", KeyPrefix: "settled_nonces_"},
-		withdrawNonces:        store.NewIndexedList[uint64, WithdrawApply]("gateway", "withdraw_nonces_next_id", "withdraw_nonces_"),
-		withdrawByUser:        store.NewStoreList2D[store.UniAddr, uint32, uint64]("gateway", "withdraw_by_user_k1_to_id_", "withdraw_by_user_k1_length_", "withdraw_by_user_k2_next_", "withdraw_by_user_store_"),
-		modelFailPeriods:      &store.StoreMapping[uint64, uint8]{Namespace: "gateway", KeyPrefix: "model_fail_periods_"},
+		credits:               &store.StoreMapping[store.UniAddr, uint64]{Namespace: "_contract_gateway", KeyPrefix: "credits_"},
+		credit_useds:          &store.StoreMapping[store.UniAddr, uint64]{Namespace: "_contract_gateway", KeyPrefix: "credit_useds_"},
+		modelsV2:              store.NewIndexedList[uint64, ModelInfoV2]("_contract_gateway", "models_next_id", "models_"),
+		providers:             store.NewIndexedList[uint64, ProviderInfo]("_contract_gateway", "providers_next_id", "providers_"),
+		providerByOwner:       &store.StoreMapping[store.UniAddr, uint64]{Namespace: "_contract_gateway", KeyPrefix: "provider_by_owner_"},
+		providerCredits:       &store.StoreMapping[uint64, uint64]{Namespace: "_contract_gateway", KeyPrefix: "provider_credit_"},
+		routes:                store.NewIndexedList[uint64, ModelRoute]("_contract_gateway", "routes_next_id", "routes_"),
+		modelByRoute:          &store.StoreMapping[uint64, uint64]{Namespace: "_contract_gateway", KeyPrefix: "model_by_route_"},
+		modelReports:          store.NewIndexedList[uint64, ModelReport]("_contract_gateway", "model_reports_next_id", "model_reports_"),
+		modelAudits:           store.NewIndexedList[uint64, ModelAudit]("_contract_gateway", "model_audits_next_id", "model_audits_"),
+		APIKeys:               store.NewIndexedStore[string, APIKeyInfo]("_contract_gateway", "api_key_"),
+		APIKeysV2:             store.NewIndexedStore[string, APIKeyInfoV2]("_contract_gateway", "v2_api_key_"),
+		providerKeys:          &store.StoreMapping[uint64, EncryptedProviderKey]{Namespace: "_contract_gateway", KeyPrefix: "provider_key_"},
+		rechargeHistory:       store.NewStoreList2D[store.UniAddr, uint32, RechargeRecord]("_contract_gateway", "recharge_history_k1_to_id_", "recharge_history_k1_length_", "recharge_history_k2_next_", "recharge_history_store_"),
+		transferHistory:       store.NewStoreList2D[store.UniAddr, uint32, TransferRecord]("_contract_gateway", "transfer_history_k1_to_id_", "transfer_history_k1_length_", "transfer_history_k2_next_", "transfer_history_store_"),
+		settlementHistory:     store.NewStoreList2D[uint64, uint32, ProviderSettlementRecord]("_contract_gateway", "settlement_history_k1_to_id_", "settlement_history_k1_length_", "settlement_history_k2_next_", "settlement_history_store_"),
+		userSettlementHistory: store.NewStoreList2D[store.UniAddr, uint32, UserSettlementRecord]("_contract_gateway", "user_settlement_history_k1_to_id_", "user_settlement_history_k1_length_", "user_settlement_history_k2_next_", "user_settlement_history_store_"),
+		rechargeNonces:        &store.StoreMapping[string, bool]{Namespace: "_contract_gateway", KeyPrefix: "recharge_nonces_"},
+		settledNonces:         &store.StoreMapping[string, bool]{Namespace: "_contract_gateway", KeyPrefix: "settled_nonces_"},
+		withdrawNonces:        store.NewIndexedList[uint64, WithdrawApply]("_contract_gateway", "withdraw_nonces_next_id", "withdraw_nonces_"),
+		withdrawByUser:        store.NewStoreList2D[store.UniAddr, uint32, uint64]("_contract_gateway", "withdraw_by_user_k1_to_id_", "withdraw_by_user_k1_length_", "withdraw_by_user_k2_next_", "withdraw_by_user_store_"),
+		modelFailPeriods:      &store.StoreMapping[uint64, uint8]{Namespace: "_contract_gateway", KeyPrefix: "model_fail_periods_"},
 	}
 }
 

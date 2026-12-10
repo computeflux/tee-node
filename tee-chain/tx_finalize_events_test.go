@@ -5,10 +5,10 @@ import (
 	"time"
 
 	abci "github.com/cometbft/cometbft/abci/types"
+	"github.com/computeflux/tee-provider/pkg/chaintypes"
+	"github.com/computeflux/tee-provider/pkg/crypto"
 	"github.com/computeflux/tee-provider/pkg/model"
-	dbstore "github.com/computeflux/tee-provider/pkg/types"
-	"github.com/computeflux/tee-provider/pkg/types/chaintypes"
-	"github.com/computeflux/tee-provider/pkg/types/crypto"
+	dbstore "github.com/computeflux/tee-provider/pkg/storage"
 	"github.com/computeflux/tee-provider/tee-chain/relay"
 	"github.com/computeflux/tee-provider/tee-chain/runtime/module"
 	"github.com/computeflux/tee-provider/tee-chain/runtime/store"
@@ -27,15 +27,15 @@ func setupFinalizeTxTest(t *testing.T) (*TeeChain, *crypto.PrivKey) {
 	priv, _, err := crypto.GenerateEd25519KeyPair(nil)
 	require.NoError(t, err)
 	pub := priv.GetPublicForSuite(crypto.SuiteEd25519)
-	require.NoError(t, db.SetKey(GLOABL_STATE, DKG_PUB_KEY, pub.PublicKey))
+	setConsensusKey(t, GLOABL_STATE, DKG_PUB_KEY, pub.PublicKey)
 
 	// 直接写入运行时版本为 NativeVersion（走原生 Go 路径，无需 WASM 字节码）
 	// 绕过 RuntimeUpgrade 的 version=current+1 检查
 	txn := db.NewTransaction()
-	runtimeVersion := &store.StoreValue[uint32]{Namespace: "gov", Key: "runtime_version_"}
+	runtimeVersion := &store.StoreValue[uint32]{Namespace: "_contract_gov", Key: "runtime_version_"}
 	require.NoError(t, runtimeVersion.Set(txn, module.NativeVersion))
 	// GetRuntimeVersionAtHeight 优先查 runtime_at_height_（height → version 精确匹配）
-	runtimeAtHeight := &store.StoreMapping[uint64, uint32]{Namespace: "gov", KeyPrefix: "runtime_at_height_"}
+	runtimeAtHeight := &store.StoreMapping[uint64, uint32]{Namespace: "_contract_gov", KeyPrefix: "runtime_at_height_"}
 	require.NoError(t, runtimeAtHeight.Set(txn, 1, module.NativeVersion))
 	require.NoError(t, txn.Commit())
 
@@ -52,7 +52,11 @@ func setupFinalizeTxTest(t *testing.T) (*TeeChain, *crypto.PrivKey) {
 // ExecTxResult.Events 包含合约发射的事件。
 func TestFinalizeTx_RelaySync_EmitsEvents(t *testing.T) {
 	app, priv := setupFinalizeTxTest(t)
-	txn := dbstore.SECRET_DB.NewTransaction()
+	tr, err := buildConsensusTrie()
+	require.NoError(t, err)
+	app.stateTrie = tr
+
+	txn := dbstore.SECRET_DB.NewTrackedTransaction()
 	defer txn.Rollback()
 
 	// 构造 relay 交易：gateway.Recharge（nonce=1，首次事件）
@@ -87,6 +91,12 @@ func TestFinalizeTx_RelaySync_EmitsEvents(t *testing.T) {
 
 	// 验证交易成功
 	require.Equal(t, uint32(abci.CodeTypeOK), results[0].Code)
+
+	// 状态根只在整个区块写入后校验：把本区块写入应用到增量 trie，
+	// 再与全量重建比较；ExecTxResult.Data 不再携带每笔交易的 root。
+	applyBlockWrites(tr, txn)
+	require.NoError(t, app.VerifyStateRoot(txn))
+	require.Empty(t, results[0].Data)
 
 	// 验证事件管道：ExecTxResult.Events 非空
 	require.NotEmpty(t, results[0].Events, "FinalizeTx should attach events to ExecTxResult")

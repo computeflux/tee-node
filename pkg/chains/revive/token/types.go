@@ -18,6 +18,8 @@ type Error struct { // Enum
 	ERC20Inactive               *bool // 7
 	ERC20TransferFailed         *bool // 8
 	NativeDisabled              *bool // 9
+	PointsBelowMinimum          *bool // 10
+	FeeRateTooHigh              *bool // 11
 }
 
 func (ty Error) Encode(encoder scale.Encoder) (err error) {
@@ -100,6 +102,22 @@ func (ty Error) Encode(encoder scale.Encoder) (err error) {
 		}
 		return nil
 	}
+
+	if ty.PointsBelowMinimum != nil {
+		err = encoder.PushByte(10)
+		if err != nil {
+			return err
+		}
+		return nil
+	}
+
+	if ty.FeeRateTooHigh != nil {
+		err = encoder.PushByte(11)
+		if err != nil {
+			return err
+		}
+		return nil
+	}
 	return fmt.Errorf("unrecognized enum")
 }
 
@@ -149,6 +167,14 @@ func (ty *Error) Decode(decoder scale.Decoder) (err error) {
 		t := true
 		ty.NativeDisabled = &t
 		return
+	case 10: // Base
+		t := true
+		ty.PointsBelowMinimum = &t
+		return
+	case 11: // Base
+		t := true
+		ty.FeeRateTooHigh = &t
+		return
 	default:
 		return fmt.Errorf("unrecognized enum")
 	}
@@ -192,6 +218,14 @@ func (ty *Error) Error() string {
 
 	if ty.NativeDisabled != nil {
 		return "NativeDisabled"
+	}
+
+	if ty.PointsBelowMinimum != nil {
+		return "PointsBelowMinimum"
+	}
+
+	if ty.FeeRateTooHigh != nil {
+		return "FeeRateTooHigh"
 	}
 	return "Unknown"
 }

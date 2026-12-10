@@ -180,7 +180,57 @@ message SecretBox{
     PodStart req = 4;
     DecryptSharesResp shares_resp = 5;
     DecryptResp resp = 6;
+    ReencryptAuthSeedReqMsg auth_seed_req = 7;
+    ReencryptAuthSeedRespMsg auth_seed_resp = 8;
+    ReencryptProviderKeyReqMsg provider_key_req = 9;
+    ReencryptProviderKeyRespMsg provider_key_resp = 10;
   }
+}
+
+// reencReplyBytes 的 proto 编码（ReencryptReply 的 Share.I/V + Challenge + Proof）
+message ReencryptReplyBytes {
+  uint32 i = 1;
+  bytes v = 2;
+  bytes chall = 3;
+  bytes proof = 4;
+}
+
+// auth seed 门限重加密请求（创世锚点，密文随请求携带，见 docs/encryption-design.md §4）
+message ReencryptAuthSeedReqMsg {
+  uint64 req_id = 1;
+  bytes name_space = 2;    // 20-byte auth seed reader id
+  uint64 index = 3;        // secret index（authSeedIdx）
+  bytes reader_pub = 4;    // reader 临时公钥（Ed25519 点，32B）
+  bytes raw_enc_cmt = 5;   // 创世世代密文承诺
+  repeated bytes raw_enc_scrt = 6; // 创世世代加密密钥切片
+  bytes seed_check = 7;    // 解密后校验承诺
+  ReencryptReplyBytes self_reply = 8; // 发起节点自己那份重加密回复
+}
+
+// auth seed 门限重加密回复
+message ReencryptAuthSeedRespMsg {
+  uint64 req_id = 1;
+  string from = 2;                 // 应答节点 P2P 公钥（hex）
+  ReencryptReplyBytes reply = 3;
+  string error = 4;                // 非空表示应答失败（临时态）
+}
+
+// provider key 门限重加密请求（epoch 锚点，密文随请求携带，见 docs/encryption-design.md §5）
+message ReencryptProviderKeyReqMsg {
+  uint64 req_id = 1;
+  uint64 key_id = 2;               // provider key id（缓存键 + 上下文）
+  bytes reader_pub = 3;            // reader 临时公钥（Ed25519 点，32B）
+  bytes raw_enc_cmt = 4;           // 密文承诺
+  repeated bytes raw_enc_scrt = 5; // 加密密钥切片
+  ReencryptReplyBytes self_reply = 6; // 发起节点自己那份重加密回复
+}
+
+// provider key 门限重加密回复
+message ReencryptProviderKeyRespMsg {
+  uint64 req_id = 1;
+  string from = 2;                 // 应答节点 P2P 公钥（hex）
+  ReencryptReplyBytes reply = 3;
+  string error = 4;                // 非空表示应答失败（临时态）
 }
 
 // secret data

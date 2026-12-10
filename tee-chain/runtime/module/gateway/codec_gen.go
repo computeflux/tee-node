@@ -159,75 +159,65 @@ func (v *APIKeyInfoV2) Decode(data []byte) (int, error) {
 	return off, nil
 }
 
-// Encode SCALE 编码 DailyUsage。
-func (v *DailyUsage) Encode() ([]byte, error) {
+// Encode SCALE 编码 EncryptedProviderKey。
+func (v *EncryptedProviderKey) Encode() ([]byte, error) {
 	var buf []byte
-	buf = binary.LittleEndian.AppendUint32(buf, v.User.T)
-	buf = store.EncodeCompact(buf, uint64(len(v.User.V)))
-	buf = append(buf, v.User.V...)
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.ProviderID))
 	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.ModelID))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.Count))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.TokenIn))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.TokenOut))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.CachedToken))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.PointsUsed))
+	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.ProviderID))
+	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.KeyID))
+	buf = store.EncodeCompact(buf, uint64(len(v.EncCmt)))
+	buf = append(buf, v.EncCmt...)
+	buf = store.EncodeCompact(buf, uint64(len(v.EncScrt)))
+	for _, item := range v.EncScrt {
+		buf = store.EncodeCompact(buf, uint64(len(item)))
+		buf = append(buf, item...)
+	}
 	return buf, nil
 }
 
-// Decode SCALE 解码 DailyUsage。
-func (v *DailyUsage) Decode(data []byte) (int, error) {
+// Decode SCALE 解码 EncryptedProviderKey。
+func (v *EncryptedProviderKey) Decode(data []byte) (int, error) {
 	off := 0
-	if off+4 > len(data) {
-		return 0, fmt.Errorf("EOF reading User.T")
-	}
-	v.User.T = binary.LittleEndian.Uint32(data[off:])
-	off += 4
-	{
-		n, sz := store.DecodeCompact(data[off:])
-		off += sz
-		if off+int(n) > len(data) {
-			return 0, fmt.Errorf("EOF reading User.V")
-		}
-		v.User.V = make([]byte, n)
-		copy(v.User.V, data[off:off+int(n)])
-		off += int(n)
-	}
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading ProviderID")
-	}
-	v.ProviderID = binary.LittleEndian.Uint64(data[off:])
-	off += 8
 	if off+8 > len(data) {
 		return 0, fmt.Errorf("EOF reading ModelID")
 	}
 	v.ModelID = binary.LittleEndian.Uint64(data[off:])
 	off += 8
 	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading Count")
+		return 0, fmt.Errorf("EOF reading ProviderID")
 	}
-	v.Count = binary.LittleEndian.Uint64(data[off:])
+	v.ProviderID = binary.LittleEndian.Uint64(data[off:])
 	off += 8
 	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading TokenIn")
+		return 0, fmt.Errorf("EOF reading KeyID")
 	}
-	v.TokenIn = binary.LittleEndian.Uint64(data[off:])
+	v.KeyID = binary.LittleEndian.Uint64(data[off:])
 	off += 8
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading TokenOut")
+	{
+		n, sz := store.DecodeCompact(data[off:])
+		off += sz
+		if off+int(n) > len(data) {
+			return 0, fmt.Errorf("EOF reading EncCmt")
+		}
+		v.EncCmt = make([]byte, n)
+		copy(v.EncCmt, data[off:off+int(n)])
+		off += int(n)
 	}
-	v.TokenOut = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading CachedToken")
+	{
+		n, sz := store.DecodeCompact(data[off:])
+		off += sz
+		v.EncScrt = make([][]byte, n)
+		for i := uint64(0); i < n; i++ {
+			ln, lsz := store.DecodeCompact(data[off:])
+			off += lsz
+			if off+int(ln) > len(data) {
+				return 0, fmt.Errorf("EOF reading EncScrt[%d]", i)
+			}
+			v.EncScrt[i] = make([]byte, ln)
+			copy(v.EncScrt[i], data[off:off+int(ln)])
+			off += int(ln)
+		}
 	}
-	v.CachedToken = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading PointsUsed")
-	}
-	v.PointsUsed = binary.LittleEndian.Uint64(data[off:])
-	off += 8
 	return off, nil
 }
 
@@ -282,189 +272,13 @@ func (v *ModelAudit) Decode(data []byte) (int, error) {
 	return off, nil
 }
 
-// Encode SCALE 编码 ModelInfo。
-func (v *ModelInfo) Encode() ([]byte, error) {
-	var buf []byte
-	buf = store.EncodeCompact(buf, uint64(len(v.Name)))
-	buf = append(buf, v.Name...)
-	buf = binary.LittleEndian.AppendUint32(buf, v.Owner.T)
-	buf = store.EncodeCompact(buf, uint64(len(v.Owner.V)))
-	buf = append(buf, v.Owner.V...)
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.ProviderID))
-	buf = append(buf, byte(v.InputModalities))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.ContextLength))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.InPrice))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.CachedPrice))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.OutPrice))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.RouteID))
-	buf = binary.LittleEndian.AppendUint16(buf, uint16(v.ProviderType))
-	buf = store.EncodeCompact(buf, uint64(len(v.ModelID)))
-	buf = append(buf, v.ModelID...)
-	buf = store.EncodeCompact(buf, uint64(len(v.URI)))
-	buf = append(buf, v.URI...)
-	buf = store.EncodeCompact(buf, uint64(len(v.APIKeys)))
-	for i := range v.APIKeys {
-		buf = store.EncodeCompact(buf, uint64(len(v.APIKeys[i])))
-		buf = append(buf, v.APIKeys[i]...)
-	}
-	buf = binary.LittleEndian.AppendUint32(buf, uint32(v.MaxConcurrency))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.Balance))
-	buf = binary.LittleEndian.AppendUint32(buf, uint32(v.ReputationScore))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.TotalAudits))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.PassedAudits))
-	if v.IsActive {
-		buf = append(buf, 1)
-	} else {
-		buf = append(buf, 0)
-	}
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.CreatedAt))
-	return buf, nil
-}
-
-// Decode SCALE 解码 ModelInfo。
-func (v *ModelInfo) Decode(data []byte) (int, error) {
-	off := 0
-	{
-		n, sz := store.DecodeCompact(data[off:])
-		off += sz
-		if off+int(n) > len(data) {
-			return 0, fmt.Errorf("EOF reading Name")
-		}
-		v.Name = string(data[off : off+int(n)])
-		off += int(n)
-	}
-	if off+4 > len(data) {
-		return 0, fmt.Errorf("EOF reading Owner.T")
-	}
-	v.Owner.T = binary.LittleEndian.Uint32(data[off:])
-	off += 4
-	{
-		n, sz := store.DecodeCompact(data[off:])
-		off += sz
-		if off+int(n) > len(data) {
-			return 0, fmt.Errorf("EOF reading Owner.V")
-		}
-		v.Owner.V = make([]byte, n)
-		copy(v.Owner.V, data[off:off+int(n)])
-		off += int(n)
-	}
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading ProviderID")
-	}
-	v.ProviderID = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off >= len(data) {
-		return 0, fmt.Errorf("EOF reading InputModalities")
-	}
-	v.InputModalities = uint8(data[off])
-	off++
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading ContextLength")
-	}
-	v.ContextLength = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading InPrice")
-	}
-	v.InPrice = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading CachedPrice")
-	}
-	v.CachedPrice = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading OutPrice")
-	}
-	v.OutPrice = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading RouteID")
-	}
-	v.RouteID = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off+2 > len(data) {
-		return 0, fmt.Errorf("EOF reading ProviderType")
-	}
-	v.ProviderType = binary.LittleEndian.Uint16(data[off:])
-	off += 2
-	{
-		n, sz := store.DecodeCompact(data[off:])
-		off += sz
-		if off+int(n) > len(data) {
-			return 0, fmt.Errorf("EOF reading ModelID")
-		}
-		v.ModelID = string(data[off : off+int(n)])
-		off += int(n)
-	}
-	{
-		n, sz := store.DecodeCompact(data[off:])
-		off += sz
-		if off+int(n) > len(data) {
-			return 0, fmt.Errorf("EOF reading URI")
-		}
-		v.URI = string(data[off : off+int(n)])
-		off += int(n)
-	}
-	{
-		n, sz := store.DecodeCompact(data[off:])
-		off += sz
-		v.APIKeys = make([]string, n)
-		for i := uint64(0); i < n; i++ {
-			{
-				n, sz := store.DecodeCompact(data[off:])
-				off += sz
-				if off+int(n) > len(data) {
-					return 0, fmt.Errorf("EOF reading ")
-				}
-				v.APIKeys[i] = string(data[off : off+int(n)])
-				off += int(n)
-			}
-		}
-	}
-	if off+4 > len(data) {
-		return 0, fmt.Errorf("EOF reading MaxConcurrency")
-	}
-	v.MaxConcurrency = binary.LittleEndian.Uint32(data[off:])
-	off += 4
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading Balance")
-	}
-	v.Balance = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off+4 > len(data) {
-		return 0, fmt.Errorf("EOF reading ReputationScore")
-	}
-	v.ReputationScore = binary.LittleEndian.Uint32(data[off:])
-	off += 4
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading TotalAudits")
-	}
-	v.TotalAudits = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading PassedAudits")
-	}
-	v.PassedAudits = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off >= len(data) {
-		return 0, fmt.Errorf("EOF reading IsActive")
-	}
-	v.IsActive = data[off] != 0
-	off++
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading CreatedAt")
-	}
-	v.CreatedAt = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	return off, nil
-}
-
 // Encode SCALE 编码 ModelInfoV2。
 func (v *ModelInfoV2) Encode() ([]byte, error) {
 	var buf []byte
 	buf = store.EncodeCompact(buf, uint64(len(v.Name)))
 	buf = append(buf, v.Name...)
+	buf = store.EncodeCompact(buf, uint64(len(v.UpstreamName)))
+	buf = append(buf, v.UpstreamName...)
 	buf = binary.LittleEndian.AppendUint32(buf, v.Owner.T)
 	buf = store.EncodeCompact(buf, uint64(len(v.Owner.V)))
 	buf = append(buf, v.Owner.V...)
@@ -485,11 +299,6 @@ func (v *ModelInfoV2) Encode() ([]byte, error) {
 	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.RouteID))
 	buf = store.EncodeCompact(buf, uint64(len(v.URIS)))
 	buf = append(buf, v.URIS...)
-	buf = store.EncodeCompact(buf, uint64(len(v.APIKeys)))
-	for i := range v.APIKeys {
-		buf = store.EncodeCompact(buf, uint64(len(v.APIKeys[i])))
-		buf = append(buf, v.APIKeys[i]...)
-	}
 	buf = binary.LittleEndian.AppendUint32(buf, uint32(v.MaxConcurrency))
 	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.Balance))
 	buf = binary.LittleEndian.AppendUint32(buf, uint32(v.ReputationScore))
@@ -514,6 +323,15 @@ func (v *ModelInfoV2) Decode(data []byte) (int, error) {
 			return 0, fmt.Errorf("EOF reading Name")
 		}
 		v.Name = string(data[off : off+int(n)])
+		off += int(n)
+	}
+	{
+		n, sz := store.DecodeCompact(data[off:])
+		off += sz
+		if off+int(n) > len(data) {
+			return 0, fmt.Errorf("EOF reading UpstreamName")
+		}
+		v.UpstreamName = string(data[off : off+int(n)])
 		off += int(n)
 	}
 	if off+4 > len(data) {
@@ -593,22 +411,6 @@ func (v *ModelInfoV2) Decode(data []byte) (int, error) {
 		}
 		v.URIS = string(data[off : off+int(n)])
 		off += int(n)
-	}
-	{
-		n, sz := store.DecodeCompact(data[off:])
-		off += sz
-		v.APIKeys = make([]string, n)
-		for i := uint64(0); i < n; i++ {
-			{
-				n, sz := store.DecodeCompact(data[off:])
-				off += sz
-				if off+int(n) > len(data) {
-					return 0, fmt.Errorf("EOF reading ")
-				}
-				v.APIKeys[i] = string(data[off : off+int(n)])
-				off += int(n)
-			}
-		}
 	}
 	if off+4 > len(data) {
 		return 0, fmt.Errorf("EOF reading MaxConcurrency")
@@ -1217,102 +1019,6 @@ func (v *RechargeRecord) Decode(data []byte) (int, error) {
 	return off, nil
 }
 
-// Encode SCALE 编码 RechargeRecordV1。
-func (v *RechargeRecordV1) Encode() ([]byte, error) {
-	var buf []byte
-	buf = binary.LittleEndian.AppendUint32(buf, v.User.T)
-	buf = store.EncodeCompact(buf, uint64(len(v.User.V)))
-	buf = append(buf, v.User.V...)
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.Amount))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.Time))
-	return buf, nil
-}
-
-// Decode SCALE 解码 RechargeRecordV1。
-func (v *RechargeRecordV1) Decode(data []byte) (int, error) {
-	off := 0
-	if off+4 > len(data) {
-		return 0, fmt.Errorf("EOF reading User.T")
-	}
-	v.User.T = binary.LittleEndian.Uint32(data[off:])
-	off += 4
-	{
-		n, sz := store.DecodeCompact(data[off:])
-		off += sz
-		if off+int(n) > len(data) {
-			return 0, fmt.Errorf("EOF reading User.V")
-		}
-		v.User.V = make([]byte, n)
-		copy(v.User.V, data[off:off+int(n)])
-		off += int(n)
-	}
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading Amount")
-	}
-	v.Amount = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading Time")
-	}
-	v.Time = int64(binary.LittleEndian.Uint64(data[off:]))
-	off += 8
-	return off, nil
-}
-
-// Encode SCALE 编码 RechargeRecordV33。
-func (v *RechargeRecordV33) Encode() ([]byte, error) {
-	var buf []byte
-	buf = binary.LittleEndian.AppendUint32(buf, v.User.T)
-	buf = store.EncodeCompact(buf, uint64(len(v.User.V)))
-	buf = append(buf, v.User.V...)
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.Amount))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.Time))
-	buf = binary.LittleEndian.AppendUint32(buf, uint32(v.ChainID))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.Nonce))
-	return buf, nil
-}
-
-// Decode SCALE 解码 RechargeRecordV33。
-func (v *RechargeRecordV33) Decode(data []byte) (int, error) {
-	off := 0
-	if off+4 > len(data) {
-		return 0, fmt.Errorf("EOF reading User.T")
-	}
-	v.User.T = binary.LittleEndian.Uint32(data[off:])
-	off += 4
-	{
-		n, sz := store.DecodeCompact(data[off:])
-		off += sz
-		if off+int(n) > len(data) {
-			return 0, fmt.Errorf("EOF reading User.V")
-		}
-		v.User.V = make([]byte, n)
-		copy(v.User.V, data[off:off+int(n)])
-		off += int(n)
-	}
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading Amount")
-	}
-	v.Amount = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading Time")
-	}
-	v.Time = int64(binary.LittleEndian.Uint64(data[off:]))
-	off += 8
-	if off+4 > len(data) {
-		return 0, fmt.Errorf("EOF reading ChainID")
-	}
-	v.ChainID = binary.LittleEndian.Uint32(data[off:])
-	off += 4
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading Nonce")
-	}
-	v.Nonce = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	return off, nil
-}
-
 // Encode SCALE 编码 Settlement。
 func (v *Settlement) Encode() ([]byte, error) {
 	var buf []byte
@@ -1625,66 +1331,6 @@ func (v *UserSettlementRecord) Decode(data []byte) (int, error) {
 		return 0, fmt.Errorf("EOF reading BlockHeight")
 	}
 	v.BlockHeight = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	return off, nil
-}
-
-// Encode SCALE 编码 UserSettlementRecordV33。
-func (v *UserSettlementRecordV33) Encode() ([]byte, error) {
-	var buf []byte
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.ProviderID))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.ModelID))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.TokenIn))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.TokenOut))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.CachedToken))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.Cost))
-	buf = binary.LittleEndian.AppendUint16(buf, uint16(v.Count))
-	buf = binary.LittleEndian.AppendUint64(buf, uint64(v.Time))
-	return buf, nil
-}
-
-// Decode SCALE 解码 UserSettlementRecordV33。
-func (v *UserSettlementRecordV33) Decode(data []byte) (int, error) {
-	off := 0
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading ProviderID")
-	}
-	v.ProviderID = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading ModelID")
-	}
-	v.ModelID = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading TokenIn")
-	}
-	v.TokenIn = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading TokenOut")
-	}
-	v.TokenOut = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading CachedToken")
-	}
-	v.CachedToken = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading Cost")
-	}
-	v.Cost = binary.LittleEndian.Uint64(data[off:])
-	off += 8
-	if off+2 > len(data) {
-		return 0, fmt.Errorf("EOF reading Count")
-	}
-	v.Count = binary.LittleEndian.Uint16(data[off:])
-	off += 2
-	if off+8 > len(data) {
-		return 0, fmt.Errorf("EOF reading Time")
-	}
-	v.Time = int64(binary.LittleEndian.Uint64(data[off:]))
 	off += 8
 	return off, nil
 }

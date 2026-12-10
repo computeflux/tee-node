@@ -90,3 +90,12 @@ node0.log
 local-client
 /sdkgen
 hack/ssl/test/
+cache/
+
+# ego sign 默认在 cwd 生成的一次性签名密钥与配置（测试用，勿入库）
+/enclave.json
+/private.pem
+/public.pem
+hack/build/eth2uniaddr
+# ego sign 产物（签名注入二进制，本地构建生成）
+hack/build/*.sig

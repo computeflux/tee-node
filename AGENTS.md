@@ -8,15 +8,15 @@ Go 项目，独立 go.mod。基于 **TEE（Trusted Execution Environment）** �
 - **Go**（独立 `go.mod`）
 - **共识**：`tee-chain/`（CometBFT ABCI 应用、纪元管理、HubCall 主链同步、多链连接、交易管线）
 - **密码学**：`pkg/dkg`（kyber 阈值签名）、`pkg/proxy-reenc`（代理重加密）、`pkg/chains`（公链接口抽象）、`pkg/util`
-- **GraphQL**：`graph/`（`gqlgen.yml` 生成；`contractCall` / `contractDryRun` / 秘密管理 / TEE 报告 / 链信息）
+- **GraphQL**：`pkg/api/graphql/`（`gqlgen.yml` 生成；`contractCall` / `contractDryRun` / 秘密管理 / TEE 报告 / 链信息）
 - **TEE 远程证明**：Edgeless ego（Intel SGX）/ go-sev-guest（AMD SEV）；Vote Extensions 嵌入证明
 - 服务层：Web3Auth（OTP/社交 OAuth/钱包/交易签名）+ API 网关（Token/多供应商 Relay/速率限制/计费）+ 秘密管理
 
 ## 目录结构
 - `main.go` — 入口
 - `tee-chain/` — 侧链/共识核心
-- `pkg/` — 密码学与链抽象层
-- `graph/` — GraphQL API
+- `pkg/` — 密码学与链抽象层（`pkg/storage` 存储、`pkg/crypto` 密钥、`pkg/contract` 合约桥接、`pkg/services/{auth,wallet,crypto,gateway,...}` 服务）
+- `pkg/api/graphql/` — GraphQL API（`pkg/api/gateway` 已并入 `pkg/services/gateway/api`）
 - `config/` — 配置
 - `ext/` — 扩展
 - `tools/` `tools.go` `sdkgen` — 工具与 SDK 生成
@@ -34,7 +34,8 @@ export OE_MODE=SIM                # TEE 模式: SIM（开发）/ HW（生产）
 # OAuth: GOOGLE/GITHUB/TWITTER_CLIENT_ID/SECRET
 # Base 主链（积分充值/提现 relay + BaseBLS 网关，链类型 evm）：
 #   RPC 与合约地址全部写死在 config（不接受环境变量覆盖，防止注入非法 RPC/地址）：
-#   test: sepolia.base.org + Token 0xC7701fC65125C0a5cdBc760806F8fCf33D2aD2E0 + BaseBLS 0xA063B04Ff5895B36237A358a7369351cF551e156
+#   test: ⚠️ 当前禁用（config/test.go 的 Token/BLS 地址注释中，GetChainConfigs("test") 返回空）。
+#         合约重新部署后取消注释恢复：sepolia.base.org + Token 0xC7701fC65125C0a5cdBc760806F8fCf33D2aD2E0 + BaseBLS 0xA063B04Ff5895B36237A358a7369351cF551e156。
 #   main: mainnet.base.org（合约未部署，地址空 → 不启用；主网部署后把地址填进 config/main.go 同风格写死）。
 #   ⚠️ 公共 RPC 限速，上线前需改成私有节点地址（改代码重新编译）。
 #   relay 扫描起点默认用 Token 部署块自动探测（CodeAt 二分），可用 RELAY_FROM_BLOCK_<chainID> 覆盖。
@@ -85,6 +86,8 @@ OE_SIMULATION=1 ego run ./hack/build/dsecret
 |------|------|------|
 | `hack/chain_init.sh` | 用 `cometbft init` 在当前工作目录生成 `_chain_init/`（`genesis.json`、`node_key.json`、`priv_validator_key.json`、`priv_validator_state.json`）；需 `cometbft` 在 PATH / `~/go/bin` / `/usr/local/bin` / `/usr/bin`。 | `./hack/chain_init.sh`（产物为 `./_chain_init`，不在脚本目录） |
 | `hack/chain_gen_node.sh [输出目录]` | 读取当前目录下 `_chain_init/config/genesis.json`，生成共享同一创世块、但 node/validator 密钥独立的新节点配置；⚠️ 会先 `rm -rf` 输出目录（默认 `./_chain_node`）。 | `./hack/chain_gen_node.sh` 或 `./hack/chain_gen_node.sh /srv/token_node3` |
+| `cache/chain_v2_init.sh` | v2 测试链创世种子：在 `cache/node0/token_chain_data` 直接 `cometbft init`（产物落节点目录，不落 `_chain_init/`）。需 cometbft（建议从 `go.mod` replace 指向的 patched 本地 cometbft `go install ./cmd/cometbft`，带 tee-attestation 补丁，与链上二进制同源）。⚠️ 覆盖 node0 的 genesis/node_key/priv_validator_key 与 priv_validator_state。 | `./cache/chain_v2_init.sh` |
+| `cache/chain_v2_gen_node.sh <N>` | v2 测试链追加节点：以 `cache/node0` 的 genesis 为创世，在 `cache/node<N>/token_chain_data` 生成独立 node/validator 密钥（genesis 后置覆盖，保证三节点字节一致）。N=0 会拒绝。⚠️ 覆盖该节点同名 genesis/密钥文件。 | `./cache/chain_v2_gen_node.sh 1`；`./cache/chain_v2_gen_node.sh 2` |
 
 ### 节点部署与运行
 
@@ -94,6 +97,7 @@ OE_SIMULATION=1 ego run ./hack/build/dsecret
 | `hack/node1-deploy-to-test.sh [命令]` | 本地 ego 编译 + 签名后，`rsync --delete` 构建产物到 `computefluxtest:/srv/token_node1/build/`，安装/更新远端 `dsecret-node1.service` 与 `sgx-verify-service.service` 并重启；命令默认 `deploy`，另有 `logs`/`status`/`restart`/`stop`/`enable`/`disable`。⚠️ 覆盖远端二进制/unit 并重启远程节点。 | `./hack/node1-deploy-to-test.sh`；`TAIL=1 ./hack/node1-deploy-to-test.sh deploy`；`./hack/node1-deploy-to-test.sh status` |
 | `hack/node1-copy-to-test.sh` | 把本地 `/srv/token_node1/token_chain_data/` 同步到 `computefluxtest` 同路径：先备份远端 `config/p2p_node_key.sealed` 与 `config/validator_dkg_key.sealed`，删除远端 `BFT`/`data`/`config`/`wetee`，`rsync` 后恢复 sealed 私钥。⚠️ 清空远端链数据与配置，不可逆（sealed 私钥除外）。 | `./hack/node1-copy-to-test.sh` |
 | `hack/node2-deploy-docker.sh` | 读取 `hack/.version`，以 Docker 启动 node2 容器 `tee-provider-2`（端口 30136/30137/30138，挂载 `/srv/token_node2/token_chain_data`，SGX 模拟模式）。⚠️ 先 `docker rm -f tee-provider-2` 删除旧容器。 | `./hack/node2-deploy-docker.sh` |
+| `cache/node-v2-deploy-docker.sh` | v2 本地三节点（Docker，OE_SIMULATION）：数据目录 `cache/node{0,1,2}/token_chain_data`，容器 `tee-provider-v2-{0,1,2}`，端口 node0=30150/51/52、node1=30153/54/55、node2=30156/57/58（可 `BASE_P2P_PORT` 覆盖）；镜像取 `hack/.version`。`--fresh` 先清空三节点链数据/密钥 seal 并转调同目录的 `chain_v2_init.sh` + `chain_v2_gen_node.sh` 重新初始化（需 cometbft 在 PATH）。⚠️ `--fresh` 清空 v2 链数据不可逆；⚠️ 多 validator 需先收齐各节点 pub_key 写进 genesis；节点间发现依赖主链 boot peers 或手工写 persistent_peers。⚠️ v2 三个脚本在 `cache/`，而 `.gitignore`  ignore 了 `cache/`，脚本**不入库**（需单独备份）。 | `./cache/node-v2-deploy-docker.sh`；`./cache/node-v2-deploy-docker.sh 0 1`；`./cache/node-v2-deploy-docker.sh all --fresh`；`./cache/node-v2-deploy-docker.sh 0 --logs` |
 | `hack/node0-deploy.sh` | 旧 k8s 部署：用 `hack/.version` + `envsubst` 渲染 `hack/k8s-temp.yaml` 为 `hack/k8s.yaml`，删除并重建 `worker-addon` 命名空间的 `dsecret-0` Deployment/Service。⚠️ 删除重建工作负载；k3s 已废弃，需可用 kubeconfig。 | `./hack/node0-deploy.sh` |
 | `hack/node1-deploy.sh` | 旧 k8s 部署：同上，部署 `tee-provider-1`（端口 30126/30127/30128）到 `worker-addon`。⚠️ 删除重建工作负载。 | `./hack/node1-deploy.sh` |
 | `hack/node2-deploy.sh` | 旧 k8s 部署：同上，部署 `tee-provider-2`（端口 30136/30137/30138）到 `worker-addon`。⚠️ 删除重建工作负载。 | `./hack/node2-deploy.sh` |
@@ -210,7 +214,7 @@ namespace 为合约名（`gateway`/`gov`/...），前缀以 `NewGateway`/`NewGov
 ## 约定
 - 遵循仓库根级约定（见上级 `AGENTS.md`）。
 - 独立 go.mod 模块，不随主仓库 go.sum 同步。
-- 改 GraphQL schema 后重新 `gqlgen` 生成 `graph/` 产物；改合约相关逻辑后同步 ABI。
+- 改 GraphQL schema 后重新 `gqlgen` 生成 `pkg/api/graphql/` 产物；改合约相关逻辑后同步 ABI。
 - **编译必须用 ego 工具链，不要用 `go build` / `go run`**：`GOCACHE="$HOME/.cache/ego-go-build" ego-go build -o ./hack/build/dsecret ./main.go` → `ego sign ./hack/build/dsecret` → `OE_SIMULATION=1 ego run ./hack/build/dsecret`（一键 `./hack/build.sh`）。ego-go 自带 patch 过的 Go 工具链，与系统 go 共用 build cache 会混入不兼容目标文件（链接报 `invalid relocation ... not in [0,N)`）→ 必须用独立 GOCACHE。
 - 改动后跑 `go vet ./...` / `go test ./...` 做语法与单测检查（不产出 TEE 二进制）。
 - 信任模型：不信任单个节点，信任 TEE 硬件 + >2/3 诚实（BFT）+ DKG 门限——涉及密码学/共识路径的改动须评估对三者的影响。
