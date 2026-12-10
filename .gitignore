@@ -58,6 +58,27 @@ hack/.env
 hack/.env.*
 !hack/.env.example
 
+# 迁移运行时产物与 secrets（NEVER commit；模板只允许 *.example.*）
+#  - 快照目录：apps/tee-node/cache/migration/<run_id>/（明文 JSONL + import.sql/import.log，全含 PII）
+#  - 加密归档：*.tar.gz.gpg（口令文件同目录时一并被覆盖）
+#  - mapping：真实 mapping（生产 client key 对应关系）只允许 example 进仓库
+# ⚠️ 前导 / = 只匹配本仓库根（apps/tee-node）下的顶层 cache/，即 export_snapshot.sh 的默认
+# 产物根（apps/tee-node/cache/migration/<RUN_ID>/）。写成 cache/（无前导 /）会连带忽略任意
+# 层级名为 cache 的目录（本仓库有构建期 cache 目录，见上面 hack/contract_cache），一旦运维把
+# SNAPSHOT_DIR 指到这类路径下就会「文件莫名进不了 git」。显式指到别处时按目录特征兜底
+# （gitignore 的 * 不跨 /，固定文件名要逐段写全）：raw/ = 明文数据集 JSONL；import.sql /
+# import.log / audit_*.sql = 导入语句、mysql 回显、审计 INSERT（全含 PII 或环境敏感信息）。
+/cache/
+**/migration/**/raw/
+**/migration/**/import.sql
+**/migration/**/import.log
+**/migration/**/audit_*.sql
+*.tar.gz.gpg
+**/mapping*.json
+!**/mapping.example.json
+**/*passphrase*
+!**/*passphrase*.example*
+
 node0.log
 
 /ink-abi-ts-gen

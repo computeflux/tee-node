@@ -1,0 +1,4 @@
+{"id": 1, "actor_type": "merchant", "actor_id": "01USERAAA", "type": "topup", "amount": 2000, "balance_after": 2000}
+{"id": 2, "actor_type": "merchant", "actor_id": "01USERAAA", "type": "purchase", "amount": -500, "balance_after": 1500}
+{"id": 3, "actor_type": "buyer", "actor_id": "01USERBBB", "type": "topup", "amount": 300, "balance_after": 300}
+{"id": 4, "actor_type": "commission", "actor_id": "platform", "type": "commission", "amount": 120, "balance_after": 120}

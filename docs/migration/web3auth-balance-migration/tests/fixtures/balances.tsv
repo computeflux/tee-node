@@ -1,0 +1,5 @@
+scope	owner_id	balance	reserved	updated_at
+merchant	01USERAAA	1500	500	2026-11-01 10:00:00
+escrow	01USERAAA	2000	200	2026-11-01 10:00:00
+buyer	01USERBBB	300	\N	2026-11-01 10:00:00
+commission	platform	120	\N	2026-11-01 10:00:00

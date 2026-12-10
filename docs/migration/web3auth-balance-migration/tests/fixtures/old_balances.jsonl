@@ -1,0 +1,4 @@
+{"scope": "merchant", "owner_id": "01USERAAA", "balance": 1500, "reserved": 500}
+{"scope": "escrow", "owner_id": "01USERAAA", "balance": 2000, "reserved": 200}
+{"scope": "buyer", "owner_id": "01USERBBB", "balance": 300}
+{"scope": "commission", "owner_id": "platform", "balance": 120}

@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "description": "Web3Auth（auth 服务身份域）+ 余额数据迁移清单。export/import/verify 三个脚本共用本清单，SQL 由清单生成，避免脚本间漂移。",
+  "datasets": [
+    {
+      "name": "users",
+      "table": "auth_users",
+      "source": "mysql",
+      "key_columns": ["id"],
+      "columns": ["id", "idp", "idp_subject", "email", "name", "avatar", "wallet_addr", "status", "created_at", "updated_at"],
+      "where": "1=1",
+      "rewrite_columns": ["wallet_addr", "idp_subject"]
+    },
+    {
+      "name": "user_roles",
+      "table": "auth_user_roles",
+      "source": "mysql",
+      "key_columns": ["user_id", "role_id"],
+      "columns": ["user_id", "role_id", "granted_by", "granted_at"],
+      "where": "1=1"
+    },
+    {
+      "name": "refresh_tokens",
+      "table": "auth_refresh_tokens",
+      "source": "mysql",
+      "key_columns": ["id"],
+      "columns": ["id", "user_id", "device", "expires_at", "revoked_at", "created_at"],
+      "where": "revoked_at IS NULL AND expires_at > '{cutoff}'",
+      "reconcile_mode": "key_subset",
+      "require_reconcile": true,
+      "notes": "⚠️ 会话**不保留**：auth_refresh_tokens.id 本身就是不透明 refresh token 明文（见 apps/auth/service/session.go：refreshID=randomHex(32)，签发/轮换/吊销全按 id 查库），本表导出导入后新库虽有会话行、新环境签发的 access token 签名密钥（kid）却已更换，旧 access token 全部验签失败；refresh 续期链路依赖新环境密钥体系，跨环境原样搬运会话等于把吊销/轮换语义打穿。因此本数据集的语义是「**切流即全端重登**」：迁移这些行的意义是保留会话审计与吊销状态（revoked/expires），让运维在新环境批量 RevokeAll 时有据可查，不代表用户免登录。要真正保留会话必须连同 JWT 私钥一起复制（README R3 明令禁止的反例）。cutoff 必须是 DATETIME 字面量（YYYY-MM-DD HH:MM:SS），且以 **DB 会话时区**为基准（export 侧启动时与 SELECT NOW() 比对，偏移 >120s 直接失败；容器时区见 deploy/compose/infra/mysql.yml）；render_where 拒绝空值/未替换占位符/含引号文本，避免静默导出 0 行。"
+    },
+    {
+      "name": "token_blacklist",
+      "table": "auth_token_blacklist",
+      "source": "mysql",
+      "key_columns": ["jti"],
+      "columns": ["jti", "expires_at"],
+      "where": "expires_at > '{cutoff}'",
+      "reconcile_mode": "key_subset",
+      "require_reconcile": true,
+      "notes": "access token 黑名单必须原样带走，否则旧 access token 在新环境会被当成有效（R1，最高优先级）。因此 require_reconcile=true + reconcile_mode=key_subset：verify 强制做「快照 jti 集合 ⊆ 新库 jti 集合」的上界校验——[2] 的「新库行数 ≥ 快照行数」是下界判定，新库自身多出的黑名单行会掩盖快照侧少带的行，检不出漏迁。cutoff 时区基准同 refresh_tokens（DB 会话时区；export 与 NOW() 比对）。"
+    },
+    {
+      "name": "roles",
+      "table": "auth_roles",
+      "source": "mysql",
+      "key_columns": ["id"],
+      "columns": ["id", "name", "description", "is_builtin", "created_at"],
+      "where": "1=1"
+    },
+    {
+      "name": "permissions",
+      "table": "auth_permissions",
+      "source": "mysql",
+      "key_columns": ["id"],
+      "columns": ["id", "app", "description", "created_at"],
+      "where": "1=1"
+    },
+    {
+      "name": "role_permissions",
+      "table": "auth_role_permissions",
+      "source": "mysql",
+      "key_columns": ["role_id", "permission_id"],
+      "columns": ["role_id", "permission_id"],
+      "where": "1=1"
+    },
+    {
+      "name": "balances",
+      "table": "c2c_balances",
+      "source": "mysql_mirror",
+      "key_columns": ["scope", "owner_id"],
+      "columns": ["scope", "owner_id", "balance", "reserved", "updated_at"],
+      "where": "1=1",
+      "notes": "余额镜像表：scope = merchant / escrow / buyer / commission（commission 的 owner_id = platform）。上线前需由 deployctl/巡检任务从 c2c KV 快照生成（见 README §3.4）。主键 (scope, owner_id) + ODKU 自赋值 no-op：新库已有同键行会被跳过（新库保留旧值），行数对账检不出——因此 require_reconcile=true + reconcile_mode=balance，verify [4] 强制做「快照 vs 新库」逐行余额对账，不允许 SKIP；import 侧按 affected rows 汇总冲突，balances 有冲突即非零退出。",
+      "require_reconcile": true,
+      "reconcile_mode": "balance"
+    },
+    {
+      "name": "points_ledger",
+      "table": "c2c_points_ledger",
+      "source": "mysql_mirror",
+      "key_columns": ["id"],
+      "columns": ["id", "actor_type", "actor_id", "type", "amount", "balance_after", "ref_type", "ref_id", "created_at"],
+      "where": "1=1",
+      "notes": "积分流水（tx_logs）：逐条 delta + balance_after，用于余额重放对账。"
+    },
+    {
+      "name": "auth_audit_logs",
+      "table": "auth_audit_logs",
+      "source": "mysql",
+      "key_columns": ["id"],
+      "columns": ["id", "user_id", "action", "detail", "ip", "created_at"],
+      "where": "created_at >= '{audit_since}'",
+      "optional": true,
+      "notes": "迁移期审计留痕（只读导出，新库幂等合并，绝不覆盖）。"
+    }
+  ]
+}

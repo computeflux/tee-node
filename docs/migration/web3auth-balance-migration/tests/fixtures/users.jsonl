@@ -1,0 +1,2 @@
+{"id": "01USERAAA", "idp": "email", "idp_subject": "alice@old.example", "email": "alice@old.example", "name": "Alice", "avatar": null, "wallet_addr": "0x00000000000000000000000000000000000000AA", "status": 1}
+{"id": "01USERBBB", "idp": "google", "idp_subject": "1234567890", "email": "bob@gmail.example", "name": "Bob", "avatar": null, "wallet_addr": null, "status": 1}

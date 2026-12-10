@@ -1,0 +1,9 @@
+{
+  "_comment": "字段映射示例。⚠️ key 格式是 `<dataset>.<column>`；value 是**扁平的 {旧值: 新值}**——migrate_core.apply_mapping 对 value 调 .items()，若再套一层 {\"field_values\": {...}}，会被当成「旧值=field_values、新值=内层 dict」，字符串列会触发 pymysql `expected a string` 类运行时崩溃。⚠️ import_snapshot.sh **没有 mapping 默认值**：必须显式传 --mapping（生产用 secrets 里的真实文件；演练/单测显式传本 example）。key 里的 dataset 名与 manifest 的 datasets[].name 严格对应：当前只有 users 声明了 rewrite_columns，写 refresh_tokens.* / balances.* 会被 load_mapping 校验拒绝。",
+  "users.idp_subject": {
+    "web3auth|eip155:1:0x000000000000000000000000000000000000dEaD": "wallet|eip155:1:0x000000000000000000000000000000000000dEaD"
+  },
+  "users.wallet_addr": {
+    "0x000000000000000000000000000000000000dEaD": "eip155:1:0x8ba1f109551bd432803012663ec136d6262235f4"
+  }
+}

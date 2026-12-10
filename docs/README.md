@@ -16,6 +16,7 @@
 | [`kimi-testing-progress.md`](kimi-testing-progress.md) | 单元测试与合约审核进度报告 |
 | [`plans/`](plans/) | 历史重构与规划文档 |
 | [`designs/`](designs/) | 安全与架构设计草案 |
+| [`migration/`](migration/) | 数据迁移方案（Web3Auth 认证 + 余额：导出/导入/对账/验收/回滚脚本包） |
 
 ---
 
@@ -70,3 +71,7 @@
 ### 规划（历史）
 - [`plans/model-refactor-plan.md`](plans/model-refactor-plan.md) — Model 重构计划
 - [`plans/query-refactor-plan.md`](plans/query-refactor-plan.md) — Query 重构计划
+
+### 数据迁移
+- [`migration/web3auth-balance-migration/README.md`](migration/web3auth-balance-migration/README.md) — Web3Auth + 余额迁移方案（策略/流程/映射/对账/风险）
+- [`migration/web3auth-balance-migration/ROLLBACK.md`](migration/web3auth-balance-migration/ROLLBACK.md) — 回滚手册（检查点 + 演练记录）
