@@ -97,7 +97,7 @@ OE_SIMULATION=1 ego run ./hack/build/dsecret
 | `hack/node1-deploy-to-test.sh [命令]` | 本地 ego 编译 + 签名后，`rsync --delete` 构建产物到 `computefluxtest:/srv/token_node1/build/`，安装/更新远端 `dsecret-node1.service` 与 `sgx-verify-service.service` 并重启；命令默认 `deploy`，另有 `logs`/`status`/`restart`/`stop`/`enable`/`disable`。⚠️ 覆盖远端二进制/unit 并重启远程节点。 | `./hack/node1-deploy-to-test.sh`；`TAIL=1 ./hack/node1-deploy-to-test.sh deploy`；`./hack/node1-deploy-to-test.sh status` |
 | `hack/node1-copy-to-test.sh` | 把本地 `/srv/token_node1/token_chain_data/` 同步到 `computefluxtest` 同路径：先备份远端 `config/p2p_node_key.sealed` 与 `config/validator_dkg_key.sealed`，删除远端 `BFT`/`data`/`config`/`wetee`，`rsync` 后恢复 sealed 私钥。⚠️ 清空远端链数据与配置，不可逆（sealed 私钥除外）。 | `./hack/node1-copy-to-test.sh` |
 | `hack/node2-deploy-docker.sh` | 读取 `hack/.version`，以 Docker 启动 node2 容器 `tee-provider-2`（端口 30136/30137/30138，挂载 `/srv/token_node2/token_chain_data`，SGX 模拟模式）。⚠️ 先 `docker rm -f tee-provider-2` 删除旧容器。 | `./hack/node2-deploy-docker.sh` |
-| `cache/node-v2-deploy-docker.sh` | v2 本地三节点（Docker，OE_SIMULATION）：数据目录 `cache/node{0,1,2}/token_chain_data`，容器 `tee-provider-v2-{0,1,2}`，端口 node0=30150/51/52、node1=30153/54/55、node2=30156/57/58（可 `BASE_P2P_PORT` 覆盖）；镜像取 `hack/.version`。`--fresh` 先清空三节点链数据/密钥 seal 并转调同目录的 `chain_v2_init.sh` + `chain_v2_gen_node.sh` 重新初始化（需 cometbft 在 PATH）。⚠️ `--fresh` 清空 v2 链数据不可逆；⚠️ 多 validator 需先收齐各节点 pub_key 写进 genesis；节点间发现依赖主链 boot peers 或手工写 persistent_peers。⚠️ v2 三个脚本在 `cache/`，而 `.gitignore`  ignore 了 `cache/`，脚本**不入库**（需单独备份）。 | `./cache/node-v2-deploy-docker.sh`；`./cache/node-v2-deploy-docker.sh 0 1`；`./cache/node-v2-deploy-docker.sh all --fresh`；`./cache/node-v2-deploy-docker.sh 0 --logs` |
+| `cache/node-v2-deploy-docker.sh` | v2 本地三节点（Docker，OE_SIMULATION）：数据目录 `cache/node{0,1,2}/token_chain_data`，容器 `tee-provider-v2-{0,1,2}`，端口 node0=30150/51/52、node1=30153/54/55、node2=30156/57/58（可 `BASE_P2P_PORT` 覆盖）；镜像取 `hack/.version`。`--fresh` 先清空三节点链数据/密钥 seal 并转调同目录的 `chain_v2_init.sh` + `chain_v2_gen_node.sh` 重新初始化（需 cometbft 在 PATH）。⚠️ `--fresh` 清空 v2 链数据不可逆；⚠️ 多 validator 需先收齐各节点 pub_key 写进 genesis；节点间发现依赖主链 boot peers 或手工写 persistent_peers。⚠️ v2 相关脚本在 `cache/`，而 `.gitignore`  ignore 了 `cache/`，脚本**不入库**（需单独备份；工具 `tools/reset-node-state` 入库）。 | `./cache/node-v2-deploy-docker.sh`；`./cache/node-v2-deploy-docker.sh 0 1`；`./cache/node-v2-deploy-docker.sh all --fresh`；`./cache/node-v2-deploy-docker.sh 0 --logs` |
 | `hack/node0-deploy.sh` | 旧 k8s 部署：用 `hack/.version` + `envsubst` 渲染 `hack/k8s-temp.yaml` 为 `hack/k8s.yaml`，删除并重建 `worker-addon` 命名空间的 `dsecret-0` Deployment/Service。⚠️ 删除重建工作负载；k3s 已废弃，需可用 kubeconfig。 | `./hack/node0-deploy.sh` |
 | `hack/node1-deploy.sh` | 旧 k8s 部署：同上，部署 `tee-provider-1`（端口 30126/30127/30128）到 `worker-addon`。⚠️ 删除重建工作负载。 | `./hack/node1-deploy.sh` |
 | `hack/node2-deploy.sh` | 旧 k8s 部署：同上，部署 `tee-provider-2`（端口 30136/30137/30138）到 `worker-addon`。⚠️ 删除重建工作负载。 | `./hack/node2-deploy.sh` |
@@ -124,6 +124,7 @@ OE_SIMULATION=1 ego run ./hack/build/dsecret
 | 脚本 | 用途 | 用法 |
 |------|------|------|
 | `hack/clear.sh` | 重置本地三节点链数据：删除 `/srv/token_node{0,1,2}/token_chain_data/{BFT,wetee,data/cs.wal}`，重写 `priv_validator_state.json`（height 0 / round 0 / step 3）。⚠️ 彻底清空链状态且不可恢复；写 `/srv` 需权限。 | `sudo ./hack/clear.sh` |
+| `cache/reset-node-state.sh` | v2 本地链单节点重同步（**保留节点本地数据**）：停 `tee-provider-v2-N` → 删 `BFT/`、重建 `data/`（验证者状态归零）→ 用 `tools/reset-node-state` 只清 `wetee/` 中的共识状态（`_contract_*` + `_trie_v1_*` + `_appstate`，由区块回放确定性重建）；**保留 `config/` 密钥与 DKG 份额、random_shares、web3auth、G_*、PersistChan 等节点本地数据**。重启后节点重新 InitChain 并从高度 1 回放全部区块（cometbft 无块裁剪）。适用于节点状态与网络分叉（如混版部署导致 AppHash 不一致）的修复。⚠️ 共识状态不可恢复；需先停容器（脚本自动停）；数据属 root 时需 sudo。与 `clean-token-chain-data.sh` 的区别：后者连 DKG 状态一起删（除 config/ 外全清）。 | `bash cache/reset-node-state.sh 0`；`bash cache/reset-node-state.sh --dry-run`；`bash cache/reset-node-state.sh --yes 0 1` |
 | `hack/clean-k3s.sh` | 清理本机废弃 k3s：停止/禁用 `k3s`、`k3s-ui`，kill shim/containerd 残留进程，备份 `/var/lib/rancher/k3s`、`/etc/rancher/k3s`、kubeconfig 和 unit 为 `.bak`，删除 `/run/k3s`；不删除节点链数据。⚠️ 会停止全部 k3s 容器并禁用 k3s，需 root（备份可恢复）。 | `sudo bash hack/clean-k3s.sh` |
 
 **依赖与常见坑**
@@ -197,7 +198,7 @@ OE_SIMULATION=1 ego run ./hack/build/dsecret
 
 **7. 本地校验**：`go vet ./...` / `go test ./...`。依赖 `ego/eclient` 的包在缺 OE 头文件的环境里会编译失败，属环境问题。
 
-**8. 升级**：三个节点先升级到同一二进制（版本/编码必须一致）→ `SUDO_MNEMONIC=... ./hack/update_runtime.sh --gql <GQL>`（默认重编 WASM，版本取自 `NativeVersion`）。版本必须等于链上当前版本 +1；链上版本查 `gov.RuntimeVersion`。
+**8. 升级**：三个节点先升级到同一二进制（版本/编码必须一致）→ `SUDO_MNEMONIC=... ./hack/update_runtime.sh --gql <GQL>`（默认重编 WASM，版本取自 `NativeVersion`）。版本必须等于链上当前版本 +1；链上版本查 `gov.RuntimeVersion`。升级工具（`ext/runtimeupgrade`，本地 v2 链用 `cache/update-runtime-wasm.sh`）会：① 上传前校验工作区与 `module/contract_version_pin.json`（NativeVersion + 源码 sha256 指纹，`pkg/util/contractver.go`）一致，不一致拒绝上传；② 把源码指纹写入升级交易 `CodeHash` 字段（链上 `runtime_meta_<v>`），wasm 字节 sha256 追加到 desc；③ 交易落块后回读 `runtime_meta` 比对 CodeHash，不一致非零退出。
 
 **9. 验证**：日志 `FinalizeTx migration success`、`[V<N>] ... total/migrated`；抽查合约查询（`contractDryRun` / `contractCall`）；出现 `skip undecodable` 要立即排查。
 

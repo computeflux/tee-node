@@ -9,8 +9,15 @@
 # 比 .wasm 体积约小一半，绕开 CometBFT 默认 max_tx_bytes=1MB 限制。
 # --wasm foo.wasm 时若存在 foo.wasm.gz 会自动改用 gz 版本。
 #
-# version 从 tee-chain/runtime/module/call.go 的 const NativeVersion 读，
-# 工具会自动 GQL 查链上当前 version 并校验一致性（防止传错/编错）。
+# version 从 tee-chain/runtime/module/call.go 的 const NativeVersion 读。
+#
+# 代码指纹（与 pkg/util/contractver.go 钉扎同一套 sha256）：
+#   - 上传前：工具校验工作区与 module/contract_version_pin.json 一致
+#     （NativeVersion + 源码指纹），不一致直接拒绝，防止“代码改了但版本/钉扎
+#     没更新”的产物上链；
+#   - 上传时：源码指纹写入升级交易 CodeHash 字段（链上 runtime_meta_<v>），
+#     所传 wasm 字节的 sha256 追加到 desc；
+#   - 成功后：回读链上 runtime_meta 比对 CodeHash，不一致非零退出。
 #
 # 工作流（先编译后上传）:
 #   1. 编译 ext/runtimeupgrade Go 工具（先编译，fail-fast）
@@ -71,6 +78,7 @@ load_env_file
 unset _SAVED_SUDO_MNEMONIC _SAVED_TEE_NODE_GQL _SAVED_SKIP_TX_SIZE_CHECK
 
 WASM_DIR="$PROJECT_DIR/tee-chain/runtime/wasm/runtime"
+MODULE_DIR="$PROJECT_DIR/tee-chain/runtime/module"
 RUNTIME_TOOL_DIR="$PROJECT_DIR/ext/runtimeupgrade"
 
 # ── 必填校验（趁早） ─────────────────────────────────────
@@ -150,8 +158,8 @@ echo "=========================================="
 
 # 默认 WASM 路径：build.sh 已同时产出 runtime.wasm 和 runtime.wasm.gz (gzip -9)。
 # 链端 gov.RuntimeUpgrade 直接存原字节、engine.go:decompressWasm 按 magic 自动解压，
-# 所以传 .gz 上去 tx 体积直接减半，不影响链上加载。codehash 是对所传字节 blake2b，
-# 工具/链端一致，不会有 hash 错配。
+# 所以传 .gz 上去 tx 体积直接减半，不影响链上加载。CodeHash 字段存的是源码指纹
+# （contractver sha256），所传 wasm 字节的 sha256 在 desc（wasmSha256=...）备查。
 if [[ -z "$WASM_PATH" ]]; then
     WASM_PATH="$WASM_DIR/runtime.wasm.gz"
 fi
@@ -202,6 +210,7 @@ TOOL_ARGS=(
     --wasm        "$WASM_PATH"
     --desc        "$DESC"
     --version-src "$VERSION_SRC"
+    --module-dir  "$MODULE_DIR"
     --gql         "$GQL_URL"
     --mnemonic    "$SUDO_MNEMONIC"
 )

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -162,6 +164,81 @@ func TestScaleEncodePendingRuntimeUpgrade(t *testing.T) {
 	got = scaleEncodePendingRuntimeUpgrade(ver, codeHash, bigWasm, desc, 0)
 	if len(got) < len(bigWasm) {
 		t.Fatalf("output truncated: %d < %d", len(got), len(bigWasm))
+	}
+}
+
+// ── decodeCompact / decodeRuntimeMetaCodeHash（指纹回读） ──
+
+func TestDecodeCompact_RoundTrip(t *testing.T) {
+	// SCALE compact 的 5 字节模式是 uint32 上限（规范如此，encodeCompact 亦按
+	// uint32 截断），故只回环 < 2^32 的值。
+	for _, in := range []uint64{0, 1, 63, 64, 0x3FFF, 0x4000, 0x3FFFFFFF, 0x40000000, 0xFFFFFFFF} {
+		got, n, err := decodeCompact(encodeCompact(in))
+		if err != nil {
+			t.Fatalf("decodeCompact(encodeCompact(%d)): %v", in, err)
+		}
+		if got != in {
+			t.Fatalf("roundtrip %d: got %d", in, got)
+		}
+		if n == 0 {
+			t.Fatalf("roundtrip %d: zero size", in)
+		}
+	}
+}
+
+func TestDecodeCompact_Errors(t *testing.T) {
+	if _, _, err := decodeCompact(nil); err == nil {
+		t.Fatal("expected error for empty input")
+	}
+	if _, _, err := decodeCompact([]byte{0x01}); err == nil { // mode 1 需要 2 字节
+		t.Fatal("expected error for truncated 2-byte compact")
+	}
+	if _, _, err := decodeCompact([]byte{0x02}); err == nil { // mode 2 需要 4 字节
+		t.Fatal("expected error for truncated 4-byte compact")
+	}
+	if _, _, err := decodeCompact([]byte{0x03, 0x01}); err == nil { // mode 3 需要 5 字节
+		t.Fatal("expected error for truncated 5-byte compact")
+	}
+}
+
+func TestDecodeRuntimeMetaCodeHash(t *testing.T) {
+	ver := uint32(7)
+	hash := bytes.Repeat([]byte{0xAB}, 32)
+	wasm := []byte{0xde, 0xad, 0xbe, 0xef}
+	desc := "runtime upgrade | wasmSha256=deadbeef"
+
+	// 与 gov PendingRuntimeUpgrade.Encode（codec_gen.go）同布局
+	var buf []byte
+	buf = binary.LittleEndian.AppendUint32(buf, ver)
+	buf = append(buf, encodeCompact(uint64(len(hash)))...)
+	buf = append(buf, hash...)
+	buf = append(buf, encodeCompact(uint64(len(wasm)))...)
+	buf = append(buf, wasm...)
+	buf = append(buf, encodeCompact(uint64(len(desc)))...)
+	buf = append(buf, desc...)
+	buf = binary.LittleEndian.AppendUint64(buf, 100)
+
+	gotVer, gotHash, err := decodeRuntimeMetaCodeHash(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotVer != ver {
+		t.Fatalf("version = %d, want %d", gotVer, ver)
+	}
+	if !bytes.Equal(gotHash, hash) {
+		t.Fatalf("codeHash = %x, want %x", gotHash, hash)
+	}
+}
+
+func TestDecodeRuntimeMetaCodeHash_Truncated(t *testing.T) {
+	if _, _, err := decodeRuntimeMetaCodeHash([]byte{1, 2}); err == nil {
+		t.Fatal("expected error for short buffer")
+	}
+	// version + compact 长度声称 32 字节但无后续内容
+	buf := binary.LittleEndian.AppendUint32(nil, 7)
+	buf = append(buf, encodeCompact(32)...)
+	if _, _, err := decodeRuntimeMetaCodeHash(buf); err == nil {
+		t.Fatal("expected error for truncated codeHash")
 	}
 }
 
@@ -342,6 +419,28 @@ func TestGqlContractNonce(t *testing.T) {
 	}
 	if n != 123 {
 		t.Fatalf("nonce = %d, want 123", n)
+	}
+}
+
+func TestGqlContractDryRun(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req gqlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		if !strings.Contains(req.Query, "contractDryRun") {
+			t.Errorf("unexpected query: %s", req.Query)
+		}
+		w.Write([]byte(`{"data":{"contractDryRun":"aabb"}}`))
+	}))
+	defer srv.Close()
+
+	out, err := gqlContractDryRun(srv.URL, "0xabc", 2, "gov", runtimeMetaSelector, []string{"0x07000000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "aabb" {
+		t.Fatalf("got %q", out)
 	}
 }
 

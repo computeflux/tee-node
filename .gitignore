@@ -47,6 +47,7 @@ ext/actives/build
 hack/build/keys
 # 构建产物（hack/build.sh 重新生成，勿入库）
 /hack/build/sgx-verify-service
+/hack/build/reset-node-state
 tee-chain/runtime/wasm/ego/ego
 
 # Local secrets / operator config (NEVER commit)
@@ -99,3 +100,4 @@ cache/
 hack/build/eth2uniaddr
 # ego sign 产物（签名注入二进制，本地构建生成）
 hack/build/*.sig
+hack/build/proxy/

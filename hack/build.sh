@@ -5,8 +5,26 @@ while [ -h "$SOURCE"  ]; do
     SOURCE="$(readlink "$SOURCE")"
     [[ $SOURCE != /*  ]] && SOURCE="$DIR/$SOURCE"
 done
-DIR="$( cd -P "$( dirname "$SOURCE"  )" && pwd  )"
+DIR="$( cd -P "$( dirname "$SOURCE" )" && pwd  )"
 cd $DIR/../
+
+# ── 合约版本钉扎检查（构建前置门禁）─────────────────────────────────────────
+# 合约代码（tee-chain/runtime/module/**）改了、但 NativeVersion /
+# contract_version_pin.json 没同步更新时，禁止构建镜像：那种节点会跑与其版本
+# 声明不符的合约代码，导致与其他节点分叉（AppHash 不一致）、新节点回放历史时
+# 卡在某个块。改动是有意的：在 call.go 里 bump NativeVersion，然后跑
+#   go run ./tools/pin-contract-version
+# 重新钉扎，并把 pin 文件随代码一起提交。
+echo ">>> contract version pin check"
+if ! go run ./tools/pin-contract-version -check; then
+    echo "" >&2
+    echo "BUILD ABORTED: contract version pin check failed (see above)." >&2
+    echo "If the contract change is intentional: bump NativeVersion in" >&2
+    echo "  tee-chain/runtime/module/call.go, then run" >&2
+    echo "  go run ./tools/pin-contract-version" >&2
+    echo "and commit the regenerated contract_version_pin.json with the code." >&2
+    exit 1
+fi
 
 tag=`date "+%Y-%m-%d-%H_%M"`
 

@@ -51,13 +51,28 @@ func (app *TeeChain) CheckEpochFromValidator() []byte {
 			})
 		}
 
-		commits, _ := json.Marshal(app.dkg.NewDkgKeyShares[teecrypto.SuiteEd25519].CommitsWrap)
+		// 重同步中的节点（从创世回放重建共识状态）或没有进行中 DKG 轮次的节点，
+		// NewDkgKeyShares / SystemPubKey 为 nil：直接解引用会在 enclave 内 segfault
+		// （节点崩溃循环）。跳过本轮 P3：该纪元的 EpochEnd tx 要么已在侧链历史里
+		// （回放会重建），要么等 DKG 轮次产生新纪元份额后再推。
+		newShare := app.dkg.NewDkgKeyShares[teecrypto.SuiteEd25519]
+		if newShare == nil {
+			util.LogWithYellow("NewEpoch", "P3 skip: no pending DKG shares")
+			return nil
+		}
+		sysPub := app.dkg.SystemPubKey()
+		if sysPub == nil {
+			util.LogWithYellow("NewEpoch", "P3 skip: no system pubkey")
+			return nil
+		}
+
+		commits, _ := json.Marshal(newShare.CommitsWrap)
 		tx := &model.SysCall{
 			Payload: &model.SysCall_EpochEnd{
 				EpochEnd: &model.EpochEnd{
 					Epoch:      epoch,
 					Validators: sideValidators,
-					DkgPub:     app.dkg.SystemPubKey().Byte(),
+					DkgPub:     sysPub.Byte(),
 					DkgCommits: commits,
 				},
 			},

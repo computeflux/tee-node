@@ -268,9 +268,17 @@ func settlePendingUsage() error {
 	}
 
 	// 2. 统一构造 SettlementWithRoute 大数组；RouteID 为 0 表示 None，否则 Some(routeID)。
+	//    过滤掉 token 使用量为 0 的记录（TokenIn+TokenOut+CachedToken==0），
+	//    让它们在本地累积到更多用量后再上链，节省链上存储成本。
 	routeSettlements := make([]cgateway.SettlementWithRoute, 0, len(records))
+	submittedKeys := make([][]byte, 0, len(records)) // 只记录实际提交的 key，用于后续删除
 	for i, r := range records {
 		if r == nil {
+			continue
+		}
+
+		// 跳过 token 使用量为 0 的记录，保留在本地等待累积
+		if r.TokenIn+r.TokenOut+r.CachedToken == 0 {
 			continue
 		}
 
@@ -299,10 +307,11 @@ func settlePendingUsage() error {
 			FailCount:   r.FailCount,
 			Nonce:       nonce,
 		})
-		_ = keys[i]
+		submittedKeys = append(submittedKeys, keys[i])
 	}
 	if len(routeSettlements) == 0 {
 		usageMu.Unlock()
+		GATEWAYLOG().Printf("[SETTLE] SKIP: all %d records have zero token usage", len(records))
 		return nil
 	}
 
@@ -320,9 +329,9 @@ func settlePendingUsage() error {
 	//     模型不可用时走模板（零 LLM 依赖）；未配置 actives 时静默 no-op，不影响结算主链路。
 	notifySettlements(routeSettlements)
 
-	// 4. 删除已提交的 usage 记录。
+	// 4. 删除已提交的 usage 记录（只删除实际提交的，保留被过滤的 0 token 记录以便累积）。
 	deleted := 0
-	for _, k := range keys {
+	for _, k := range submittedKeys {
 		if err := types.SECRET_DB.DeleteByteKey(k); err != nil {
 			usageMu.Unlock()
 			GATEWAYLOG().Printf("[SETTLE] delete usage key=%x failed: %v", k, err)
@@ -331,7 +340,7 @@ func settlePendingUsage() error {
 		deleted++
 	}
 	usageMu.Unlock()
-	GATEWAYLOG().Printf("[SETTLE] deleted %d local usage records", deleted)
+	GATEWAYLOG().Printf("[SETTLE] deleted %d local usage records (skipped %d zero-token records)", deleted, len(records)-len(submittedKeys))
 
 	return nil
 }
