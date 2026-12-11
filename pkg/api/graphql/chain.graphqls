@@ -18,6 +18,12 @@ extend type Query {
   block_detail(height: Int, hash: String): BlockDetail
   """交易详情（按交易哈希查询），含 From/To/状态/所在区块"""
   tx_detail(hash: String!): TxDetail
+  """
+  交易状态（交易发起后轮询专用）：pending = 已通过 CheckTx 进入 mempool 等待上链；
+  committed = 已上链（附执行码/区块高度/出块时间）；unknown = mempool 与链上均无
+  （哈希错误、或节点重启后 pending 注册表丢失）。
+  """
+  tx_status(hash: String!): TxStatus!
   """链状态总览：最新区块高度/时间、总交易数、总地址数、最近区块列表、最近交易列表"""
   chain_overview(blockLimit: Int, txLimit: Int): ChainOverview
 }
@@ -135,6 +141,21 @@ type TxDetail {
   balance_changes: [BalanceChange!]
   """跨链 relay 交易的主链关联信息（SysCall_RelaySync 时非空，普通合约交易为 null）"""
   cross_chain: CrossChainInfo
+}
+
+type TxStatus {
+  """交易哈希（hex，无 0x 前缀）"""
+  hash: String!
+  """状态：pending / committed / unknown"""
+  status: String!
+  """上链执行码（0 = 成功）；pending / unknown 时为 null"""
+  code: Int
+  """是否成功（code == 0）；pending / unknown 时为 null"""
+  success: Boolean
+  """上链所在区块高度；pending / unknown 时为 null"""
+  height: Int
+  """上链出块时间（RFC3339）；pending / unknown 时为 null"""
+  time: String
 }
 
 type CrossChainInfo {

@@ -259,6 +259,54 @@ func (r *queryResolver) TxDetail(ctx context.Context, hash string) (*model.TxDet
 	return detail, nil
 }
 
+// TxStatus is the resolver for the tx_status field.
+//
+// 交易发起后轮询状态专用：先查 TxIndexer（committed，附执行码/区块高度/
+// 出块时间）；查不到再查 pending 注册表（CheckTx 通过时登记、出块时移除）
+// 报 pending；两者皆无报 unknown（哈希错误、或节点重启后 pending 注册表
+// 丢失）。不返回「not found」错误，前端可放心轮询。
+func (r *queryResolver) TxStatus(ctx context.Context, hash string) (*model.TxStatus, error) {
+	node := teechain.TeeChainNode
+	if node == nil {
+		return nil, gqlerror.Errorf("%s", "chain not ready")
+	}
+
+	hexHash, err := normalizeHexHash(hash)
+	if err != nil {
+		return nil, gqlerror.Errorf("%s", "invalid tx hash: "+err.Error())
+	}
+
+	out := &model.TxStatus{
+		Hash:   hex.EncodeToString(hexHash),
+		Status: "unknown",
+	}
+
+	// 1) 已上链：TxIndexer 点查（与 tx_detail / /tx RPC 同一数据源）
+	if env, e := node.ConfigureRPC(); e == nil && env.TxIndexer != nil {
+		if res, e := env.TxIndexer.Get(hexHash); e == nil && res != nil {
+			code := int(res.Result.Code)
+			success := code == 0
+			height := int(res.Height)
+			out.Status = "committed"
+			out.Code = &code
+			out.Success = &success
+			out.Height = &height
+			if block := node.BlockStore().LoadBlock(res.Height); block != nil {
+				blockTime := block.Header.Time.UTC().Format(time.RFC3339)
+				out.Time = &blockTime
+			}
+			return out, nil
+		}
+	}
+
+	// 2) mempool 等待中：CheckTx 通过时登记、出块时移除
+	if teechain.IsPendingTxHash(hexHash) {
+		out.Status = "pending"
+	}
+
+	return out, nil
+}
+
 // ChainOverview is the resolver for the chain_overview field.
 //
 // 一次性返回链状态总览：最新区块高度/时间、总交易数、总地址数、

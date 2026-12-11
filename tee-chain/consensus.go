@@ -556,6 +556,8 @@ func (app *TeeChain) FinalizeBlock(_ context.Context, req *abci.RequestFinalizeB
 	}
 
 	app.state.Height = req.Height
+	// 已上链交易从 pending 池移除，tx_status 改由 TxIndexer 报 committed
+	RemovePendingTxs(req.Txs)
 	// Persist AppState immediately (and again atomically in Commit): FinalizeBlock
 	// is an idempotent replay point, so it must be readable from the DB before
 	// Commit runs; Commit's in-batch write is the authoritative one.

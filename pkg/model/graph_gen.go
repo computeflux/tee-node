@@ -347,3 +347,18 @@ type TxDetail struct {
 	// 跨链 relay 交易的主链关联信息（SysCall_RelaySync 时非空，普通合约交易为 null）
 	CrossChain *CrossChainInfo `json:"cross_chain,omitempty"`
 }
+
+type TxStatus struct {
+	// 交易哈希（hex，无 0x 前缀）
+	Hash string `json:"hash"`
+	// 状态：pending / committed / unknown
+	Status string `json:"status"`
+	// 上链执行码（0 = 成功）；pending / unknown 时为 null
+	Code *int `json:"code,omitempty"`
+	// 是否成功（code == 0）；pending / unknown 时为 null
+	Success *bool `json:"success,omitempty"`
+	// 上链所在区块高度；pending / unknown 时为 null
+	Height *int `json:"height,omitempty"`
+	// 上链出块时间（RFC3339）；pending / unknown 时为 null
+	Time *string `json:"time,omitempty"`
+}

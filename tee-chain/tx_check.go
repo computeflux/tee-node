@@ -10,6 +10,16 @@ import (
 )
 
 func (app *TeeChain) checkTx(txbt []byte) uint32 {
+	code := app.validateTx(txbt)
+	if code == CodeTypeOK {
+		// 登记 pending 池，供 GraphQL tx_status 报「mempool 等待中」
+		RecordPendingTx(txbt)
+	}
+	return code
+}
+
+// validateTx CheckTx 的全部预校验（编码 / 签名 / nonce / DryRun / 验证者身份）。
+func (app *TeeChain) validateTx(txbt []byte) uint32 {
 	txbox := new(model.Tx)
 	err := protoio.Unmarshal(txbt, txbox)
 	if err != nil {

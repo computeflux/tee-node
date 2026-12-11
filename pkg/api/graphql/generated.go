@@ -284,6 +284,7 @@ type ComplexityRoot struct {
 		SecretRsa              func(childComplexity int) int
 		TeeReport              func(childComplexity int, hash string) int
 		TxDetail               func(childComplexity int, hash string) int
+		TxStatus               func(childComplexity int, hash string) int
 		Validators             func(childComplexity int) int
 	}
 
@@ -351,6 +352,15 @@ type ComplexityRoot struct {
 		To             func(childComplexity int) int
 	}
 
+	TxStatus struct {
+		Code    func(childComplexity int) int
+		Hash    func(childComplexity int) int
+		Height  func(childComplexity int) int
+		Status  func(childComplexity int) int
+		Success func(childComplexity int) int
+		Time    func(childComplexity int) int
+	}
+
 	UserInfo struct {
 		AggregateVerifier func(childComplexity int) int
 		AuthConnection    func(childComplexity int) int
@@ -406,6 +416,7 @@ type QueryResolver interface {
 	DkgPubkey(ctx context.Context) (string, error)
 	BlockDetail(ctx context.Context, height *int, hash *string) (*model.BlockDetail, error)
 	TxDetail(ctx context.Context, hash string) (*model.TxDetail, error)
+	TxStatus(ctx context.Context, hash string) (*model.TxStatus, error)
 	ChainOverview(ctx context.Context, blockLimit *int, txLimit *int) (*model.ChainOverview, error)
 	ContractDryRun(ctx context.Context, caller string, callerType int, contract string, mut bool, method string, args []string) (string, error)
 	ContractNonce(ctx context.Context, caller string, callerType int) (int, error)
@@ -1784,6 +1795,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Query.TxDetail(childComplexity, args["hash"].(string)), true
 
+	case "Query.tx_status":
+		if e.complexity.Query.TxStatus == nil {
+			break
+		}
+
+		args, err := ec.field_Query_tx_status_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Query.TxStatus(childComplexity, args["hash"].(string)), true
+
 	case "Query.validators":
 		if e.complexity.Query.Validators == nil {
 			break
@@ -2112,6 +2135,48 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.TxDetail.To(childComplexity), true
+
+	case "TxStatus.code":
+		if e.complexity.TxStatus.Code == nil {
+			break
+		}
+
+		return e.complexity.TxStatus.Code(childComplexity), true
+
+	case "TxStatus.hash":
+		if e.complexity.TxStatus.Hash == nil {
+			break
+		}
+
+		return e.complexity.TxStatus.Hash(childComplexity), true
+
+	case "TxStatus.height":
+		if e.complexity.TxStatus.Height == nil {
+			break
+		}
+
+		return e.complexity.TxStatus.Height(childComplexity), true
+
+	case "TxStatus.status":
+		if e.complexity.TxStatus.Status == nil {
+			break
+		}
+
+		return e.complexity.TxStatus.Status(childComplexity), true
+
+	case "TxStatus.success":
+		if e.complexity.TxStatus.Success == nil {
+			break
+		}
+
+		return e.complexity.TxStatus.Success(childComplexity), true
+
+	case "TxStatus.time":
+		if e.complexity.TxStatus.Time == nil {
+			break
+		}
+
+		return e.complexity.TxStatus.Time(childComplexity), true
 
 	case "UserInfo.aggregateVerifier":
 		if e.complexity.UserInfo.AggregateVerifier == nil {
@@ -4442,6 +4507,34 @@ func (ec *executionContext) field_Query_tx_detail_args(ctx context.Context, rawA
 	return args, nil
 }
 func (ec *executionContext) field_Query_tx_detail_argsHash(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["hash"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("hash"))
+	if tmp, ok := rawArgs["hash"]; ok {
+		return ec.unmarshalNString2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Query_tx_status_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Query_tx_status_argsHash(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["hash"] = arg0
+	return args, nil
+}
+func (ec *executionContext) field_Query_tx_status_argsHash(
 	ctx context.Context,
 	rawArgs map[string]any,
 ) (string, error) {
@@ -12471,6 +12564,75 @@ func (ec *executionContext) fieldContext_Query_tx_detail(ctx context.Context, fi
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_tx_status(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Query_tx_status(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Query().TxStatus(rctx, fc.Args["hash"].(string))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(*model.TxStatus)
+	fc.Result = res
+	return ec.marshalNTxStatus2ᚖgithubᚗcomᚋcomputefluxᚋteeᚑproviderᚋpkgᚋmodelᚐTxStatus(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Query_tx_status(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "hash":
+				return ec.fieldContext_TxStatus_hash(ctx, field)
+			case "status":
+				return ec.fieldContext_TxStatus_status(ctx, field)
+			case "code":
+				return ec.fieldContext_TxStatus_code(ctx, field)
+			case "success":
+				return ec.fieldContext_TxStatus_success(ctx, field)
+			case "height":
+				return ec.fieldContext_TxStatus_height(ctx, field)
+			case "time":
+				return ec.fieldContext_TxStatus_time(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type TxStatus", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_tx_status_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_chain_overview(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Query_chain_overview(ctx, field)
 	if err != nil {
@@ -15164,6 +15326,258 @@ func (ec *executionContext) fieldContext_TxDetail_cross_chain(_ context.Context,
 				return ec.fieldContext_CrossChainInfo_event_type(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type CrossChainInfo", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TxStatus_hash(ctx context.Context, field graphql.CollectedField, obj *model.TxStatus) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_TxStatus_hash(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Hash, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_TxStatus_hash(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TxStatus",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TxStatus_status(ctx context.Context, field graphql.CollectedField, obj *model.TxStatus) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_TxStatus_status(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Status, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_TxStatus_status(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TxStatus",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TxStatus_code(ctx context.Context, field graphql.CollectedField, obj *model.TxStatus) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_TxStatus_code(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Code, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*int)
+	fc.Result = res
+	return ec.marshalOInt2ᚖint(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_TxStatus_code(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TxStatus",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TxStatus_success(ctx context.Context, field graphql.CollectedField, obj *model.TxStatus) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_TxStatus_success(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Success, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*bool)
+	fc.Result = res
+	return ec.marshalOBoolean2ᚖbool(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_TxStatus_success(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TxStatus",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TxStatus_height(ctx context.Context, field graphql.CollectedField, obj *model.TxStatus) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_TxStatus_height(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Height, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*int)
+	fc.Result = res
+	return ec.marshalOInt2ᚖint(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_TxStatus_height(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TxStatus",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TxStatus_time(ctx context.Context, field graphql.CollectedField, obj *model.TxStatus) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_TxStatus_time(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Time, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*string)
+	fc.Result = res
+	return ec.marshalOString2ᚖstring(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_TxStatus_time(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TxStatus",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
 		},
 	}
 	return fc, nil
@@ -19629,6 +20043,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "tx_status":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_tx_status(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "chain_overview":
 			field := field
 
@@ -20203,6 +20639,58 @@ func (ec *executionContext) _TxDetail(ctx context.Context, sel ast.SelectionSet,
 			out.Values[i] = ec._TxDetail_balance_changes(ctx, field, obj)
 		case "cross_chain":
 			out.Values[i] = ec._TxDetail_cross_chain(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var txStatusImplementors = []string{"TxStatus"}
+
+func (ec *executionContext) _TxStatus(ctx context.Context, sel ast.SelectionSet, obj *model.TxStatus) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, txStatusImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TxStatus")
+		case "hash":
+			out.Values[i] = ec._TxStatus_hash(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "status":
+			out.Values[i] = ec._TxStatus_status(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "code":
+			out.Values[i] = ec._TxStatus_code(ctx, field, obj)
+		case "success":
+			out.Values[i] = ec._TxStatus_success(ctx, field, obj)
+		case "height":
+			out.Values[i] = ec._TxStatus_height(ctx, field, obj)
+		case "time":
+			out.Values[i] = ec._TxStatus_time(ctx, field, obj)
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -21405,6 +21893,20 @@ func (ec *executionContext) marshalNString2ᚕstringᚄ(ctx context.Context, sel
 func (ec *executionContext) unmarshalNTxInput2githubᚗcomᚋcomputefluxᚋteeᚑproviderᚋpkgᚋapiᚋgraphqlᚐTxInput(ctx context.Context, v any) (TxInput, error) {
 	res, err := ec.unmarshalInputTxInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNTxStatus2githubᚗcomᚋcomputefluxᚋteeᚑproviderᚋpkgᚋmodelᚐTxStatus(ctx context.Context, sel ast.SelectionSet, v model.TxStatus) graphql.Marshaler {
+	return ec._TxStatus(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNTxStatus2ᚖgithubᚗcomᚋcomputefluxᚋteeᚑproviderᚋpkgᚋmodelᚐTxStatus(ctx context.Context, sel ast.SelectionSet, v *model.TxStatus) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._TxStatus(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNWalletResult2githubᚗcomᚋcomputefluxᚋteeᚑproviderᚋpkgᚋapiᚋgraphqlᚐWalletResult(ctx context.Context, sel ast.SelectionSet, v WalletResult) graphql.Marshaler {
