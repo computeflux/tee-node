@@ -181,6 +181,234 @@ func (c *Token) CallOfSetSubnet(
 	)
 }
 
+func (c *Token) DryRunTransferOwner(
+	new_owner types.H160, __ink_params chain.DryRunParams,
+) (*util.Result[util.NullTuple, Error], *chain.DryRunReturnGas, error) {
+	if c.ChainClient.Debug {
+		fmt.Println()
+		util.LogWithPurple("[ DryRun   method ]", "transfer_owner")
+	}
+	v, gas, err := chain.DryRunInk[util.Result[util.NullTuple, Error]](
+		c,
+		__ink_params.Origin,
+		__ink_params.PayAmount,
+		__ink_params.GasLimit,
+		__ink_params.StorageDepositLimit,
+		util.InkContractInput{
+			Selector: "0x28f1b448",
+			Args:     []any{new_owner},
+		},
+	)
+	if err != nil && !errors.Is(err, chain.ErrContractReverted) {
+		return nil, nil, err
+	}
+	if v != nil && v.IsErr {
+		return nil, nil, errors.New("Contract Reverted: " + v.E.Error())
+	}
+
+	return v, gas, nil
+}
+
+func (c *Token) ExecTransferOwner(
+	new_owner types.H160, __ink_params chain.ExecParams,
+) error {
+	_param := chain.DefaultParamWithOrigin(__ink_params.Signer.AccountID())
+	_param.PayAmount = __ink_params.PayAmount
+	_, gas, err := c.DryRunTransferOwner(new_owner, _param)
+	if err != nil {
+		return err
+	}
+	return chain.CallInk(
+		c,
+		gas.GasRequired,
+		gas.StorageDeposit,
+		util.InkContractInput{
+			Selector: "0x28f1b448",
+			Args:     []any{new_owner},
+		},
+		__ink_params,
+	)
+}
+
+func (c *Token) CallOfTransferOwner(
+	new_owner types.H160, __ink_params chain.DryRunParams,
+) (*types.Call, error) {
+	_, gas, err := c.DryRunTransferOwner(new_owner, __ink_params)
+	if err != nil {
+		return nil, err
+	}
+	return chain.CallOfTransaction(
+		c,
+		__ink_params.PayAmount,
+		gas.GasRequired,
+		gas.StorageDeposit,
+		util.InkContractInput{
+			Selector: "0x28f1b448",
+			Args:     []any{new_owner},
+		},
+	)
+}
+
+func (c *Token) QueryGetPendingFee(
+	nonce uint64, __ink_params chain.DryRunParams,
+) (*types.U256, *chain.DryRunReturnGas, error) {
+	if c.ChainClient.Debug {
+		fmt.Println()
+		util.LogWithPurple("[ DryRun   method ]", "get_pending_fee")
+	}
+	v, gas, err := chain.DryRunInk[types.U256](
+		c,
+		__ink_params.Origin,
+		__ink_params.PayAmount,
+		__ink_params.GasLimit,
+		__ink_params.StorageDepositLimit,
+		util.InkContractInput{
+			Selector: "0xe001e6ad",
+			Args:     []any{nonce},
+		},
+	)
+	if err != nil && !errors.Is(err, chain.ErrContractReverted) {
+		return nil, nil, err
+	}
+	return v, gas, nil
+}
+
+func (c *Token) DryRunEmergencyWithdraw(
+	__ink_params chain.DryRunParams,
+) (*util.Result[util.NullTuple, Error], *chain.DryRunReturnGas, error) {
+	if c.ChainClient.Debug {
+		fmt.Println()
+		util.LogWithPurple("[ DryRun   method ]", "emergency_withdraw")
+	}
+	v, gas, err := chain.DryRunInk[util.Result[util.NullTuple, Error]](
+		c,
+		__ink_params.Origin,
+		__ink_params.PayAmount,
+		__ink_params.GasLimit,
+		__ink_params.StorageDepositLimit,
+		util.InkContractInput{
+			Selector: "0xfb6f2407",
+			Args:     []any{},
+		},
+	)
+	if err != nil && !errors.Is(err, chain.ErrContractReverted) {
+		return nil, nil, err
+	}
+	if v != nil && v.IsErr {
+		return nil, nil, errors.New("Contract Reverted: " + v.E.Error())
+	}
+
+	return v, gas, nil
+}
+
+func (c *Token) ExecEmergencyWithdraw(
+	__ink_params chain.ExecParams,
+) error {
+	_param := chain.DefaultParamWithOrigin(__ink_params.Signer.AccountID())
+	_param.PayAmount = __ink_params.PayAmount
+	_, gas, err := c.DryRunEmergencyWithdraw(_param)
+	if err != nil {
+		return err
+	}
+	return chain.CallInk(
+		c,
+		gas.GasRequired,
+		gas.StorageDeposit,
+		util.InkContractInput{
+			Selector: "0xfb6f2407",
+			Args:     []any{},
+		},
+		__ink_params,
+	)
+}
+
+func (c *Token) CallOfEmergencyWithdraw(
+	__ink_params chain.DryRunParams,
+) (*types.Call, error) {
+	_, gas, err := c.DryRunEmergencyWithdraw(__ink_params)
+	if err != nil {
+		return nil, err
+	}
+	return chain.CallOfTransaction(
+		c,
+		__ink_params.PayAmount,
+		gas.GasRequired,
+		gas.StorageDeposit,
+		util.InkContractInput{
+			Selector: "0xfb6f2407",
+			Args:     []any{},
+		},
+	)
+}
+
+func (c *Token) DryRunEmergencyWithdrawErc20(
+	token types.H160, __ink_params chain.DryRunParams,
+) (*util.Result[util.NullTuple, Error], *chain.DryRunReturnGas, error) {
+	if c.ChainClient.Debug {
+		fmt.Println()
+		util.LogWithPurple("[ DryRun   method ]", "emergency_withdraw_erc20")
+	}
+	v, gas, err := chain.DryRunInk[util.Result[util.NullTuple, Error]](
+		c,
+		__ink_params.Origin,
+		__ink_params.PayAmount,
+		__ink_params.GasLimit,
+		__ink_params.StorageDepositLimit,
+		util.InkContractInput{
+			Selector: "0x3a6ecbfa",
+			Args:     []any{token},
+		},
+	)
+	if err != nil && !errors.Is(err, chain.ErrContractReverted) {
+		return nil, nil, err
+	}
+	if v != nil && v.IsErr {
+		return nil, nil, errors.New("Contract Reverted: " + v.E.Error())
+	}
+
+	return v, gas, nil
+}
+
+func (c *Token) ExecEmergencyWithdrawErc20(
+	token types.H160, __ink_params chain.ExecParams,
+) error {
+	_param := chain.DefaultParamWithOrigin(__ink_params.Signer.AccountID())
+	_param.PayAmount = __ink_params.PayAmount
+	_, gas, err := c.DryRunEmergencyWithdrawErc20(token, _param)
+	if err != nil {
+		return err
+	}
+	return chain.CallInk(
+		c,
+		gas.GasRequired,
+		gas.StorageDeposit,
+		util.InkContractInput{
+			Selector: "0x3a6ecbfa",
+			Args:     []any{token},
+		},
+		__ink_params,
+	)
+}
+
+func (c *Token) CallOfEmergencyWithdrawErc20(
+	token types.H160, __ink_params chain.DryRunParams,
+) (*types.Call, error) {
+	_, gas, err := c.DryRunEmergencyWithdrawErc20(token, __ink_params)
+	if err != nil {
+		return nil, err
+	}
+	return chain.CallOfTransaction(
+		c,
+		__ink_params.PayAmount,
+		gas.GasRequired,
+		gas.StorageDeposit,
+		util.InkContractInput{
+			Selector: "0x3a6ecbfa",
+			Args:     []any{token},
+		},
+	)
+}
+
 func (c *Token) DryRunSetRate(
 	new_rate types.U256, __ink_params chain.DryRunParams,
 ) (*util.Result[util.NullTuple, Error], *chain.DryRunReturnGas, error) {
@@ -807,7 +1035,7 @@ func (c *Token) DryRunRechargeSol(
 		__ink_params.GasLimit,
 		__ink_params.StorageDepositLimit,
 		util.InkContractInput{
-			Selector: "0xf924a387",
+			Selector: "0x4cddae28",
 			Args:     []any{},
 		},
 	)
@@ -835,7 +1063,7 @@ func (c *Token) ExecRechargeSol(
 		gas.GasRequired,
 		gas.StorageDeposit,
 		util.InkContractInput{
-			Selector: "0xf924a387",
+			Selector: "0x4cddae28",
 			Args:     []any{},
 		},
 		__ink_params,
@@ -855,7 +1083,7 @@ func (c *Token) CallOfRechargeSol(
 		gas.GasRequired,
 		gas.StorageDeposit,
 		util.InkContractInput{
-			Selector: "0xf924a387",
+			Selector: "0x4cddae28",
 			Args:     []any{},
 		},
 	)
@@ -875,7 +1103,7 @@ func (c *Token) DryRunRechargeErc20(
 		__ink_params.GasLimit,
 		__ink_params.StorageDepositLimit,
 		util.InkContractInput{
-			Selector: "0xbed17916",
+			Selector: "0x8dd808fa",
 			Args:     []any{token, amount},
 		},
 	)
@@ -903,7 +1131,7 @@ func (c *Token) ExecRechargeErc20(
 		gas.GasRequired,
 		gas.StorageDeposit,
 		util.InkContractInput{
-			Selector: "0xbed17916",
+			Selector: "0x8dd808fa",
 			Args:     []any{token, amount},
 		},
 		__ink_params,
@@ -923,7 +1151,7 @@ func (c *Token) CallOfRechargeErc20(
 		gas.GasRequired,
 		gas.StorageDeposit,
 		util.InkContractInput{
-			Selector: "0xbed17916",
+			Selector: "0x8dd808fa",
 			Args:     []any{token, amount},
 		},
 	)
@@ -1022,7 +1250,7 @@ func (c *Token) QueryGetLatestNonce(
 }
 
 func (c *Token) QueryGetEvents(
-	from uint64, to uint64, __ink_params chain.DryRunParams,
+	from uint64, to uint64, limit uint32, __ink_params chain.DryRunParams,
 ) (*[]EventRecord, *chain.DryRunReturnGas, error) {
 	if c.ChainClient.Debug {
 		fmt.Println()
@@ -1036,7 +1264,7 @@ func (c *Token) QueryGetEvents(
 		__ink_params.StorageDepositLimit,
 		util.InkContractInput{
 			Selector: "0x7a4d3129",
-			Args:     []any{from, to},
+			Args:     []any{from, to, limit},
 		},
 	)
 	if err != nil && !errors.Is(err, chain.ErrContractReverted) {
@@ -1275,7 +1503,7 @@ func (c *Token) QueryToPointsSol(
 		__ink_params.GasLimit,
 		__ink_params.StorageDepositLimit,
 		util.InkContractInput{
-			Selector: "0x1c342812",
+			Selector: "0xc718a401",
 			Args:     []any{dot_amount},
 		},
 	)
@@ -1299,7 +1527,7 @@ func (c *Token) QueryGetRateSol(
 		__ink_params.GasLimit,
 		__ink_params.StorageDepositLimit,
 		util.InkContractInput{
-			Selector: "0x14ed3508",
+			Selector: "0x679aefce",
 			Args:     []any{},
 		},
 	)
@@ -1323,7 +1551,7 @@ func (c *Token) QueryOwnerSol(
 		__ink_params.GasLimit,
 		__ink_params.StorageDepositLimit,
 		util.InkContractInput{
-			Selector: "0x4e6ec904",
+			Selector: "0x8da5cb5b",
 			Args:     []any{},
 		},
 	)
@@ -1347,7 +1575,7 @@ func (c *Token) QueryGetNativeActiveSol(
 		__ink_params.GasLimit,
 		__ink_params.StorageDepositLimit,
 		util.InkContractInput{
-			Selector: "0x3c71900b",
+			Selector: "0xe3d1ddbe",
 			Args:     []any{},
 		},
 	)
@@ -1371,7 +1599,7 @@ func (c *Token) QueryGetRechargeFeeRateSol(
 		__ink_params.GasLimit,
 		__ink_params.StorageDepositLimit,
 		util.InkContractInput{
-			Selector: "0xe7624f44",
+			Selector: "0x62df0d95",
 			Args:     []any{},
 		},
 	)
@@ -1395,7 +1623,7 @@ func (c *Token) QueryGetWithdrawFeeRateSol(
 		__ink_params.GasLimit,
 		__ink_params.StorageDepositLimit,
 		util.InkContractInput{
-			Selector: "0x707db199",
+			Selector: "0x84719695",
 			Args:     []any{},
 		},
 	)
@@ -1407,12 +1635,12 @@ func (c *Token) QueryGetWithdrawFeeRateSol(
 
 func (c *Token) QueryGetErc20Config(
 	token types.H160, __ink_params chain.DryRunParams,
-) (*Tuple_25, *chain.DryRunReturnGas, error) {
+) (*Tuple_26, *chain.DryRunReturnGas, error) {
 	if c.ChainClient.Debug {
 		fmt.Println()
 		util.LogWithPurple("[ DryRun   method ]", "get_erc20_config")
 	}
-	v, gas, err := chain.DryRunInk[Tuple_25](
+	v, gas, err := chain.DryRunInk[Tuple_26](
 		c,
 		__ink_params.Origin,
 		__ink_params.PayAmount,
@@ -1455,12 +1683,12 @@ func (c *Token) QueryGetErc20Count(
 
 func (c *Token) QueryGetErc20List(
 	__ink_params chain.DryRunParams,
-) (*[]Tuple_27, *chain.DryRunReturnGas, error) {
+) (*[]Tuple_28, *chain.DryRunReturnGas, error) {
 	if c.ChainClient.Debug {
 		fmt.Println()
 		util.LogWithPurple("[ DryRun   method ]", "get_erc20_list")
 	}
-	v, gas, err := chain.DryRunInk[[]Tuple_27](
+	v, gas, err := chain.DryRunInk[[]Tuple_28](
 		c,
 		__ink_params.Origin,
 		__ink_params.PayAmount,
@@ -1479,19 +1707,19 @@ func (c *Token) QueryGetErc20List(
 
 func (c *Token) QueryGetErc20ConfigSol(
 	token types.H160, __ink_params chain.DryRunParams,
-) (*Tuple_25, *chain.DryRunReturnGas, error) {
+) (*Tuple_26, *chain.DryRunReturnGas, error) {
 	if c.ChainClient.Debug {
 		fmt.Println()
 		util.LogWithPurple("[ DryRun   method ]", "get_erc20_config_sol")
 	}
-	v, gas, err := chain.DryRunInk[Tuple_25](
+	v, gas, err := chain.DryRunInk[Tuple_26](
 		c,
 		__ink_params.Origin,
 		__ink_params.PayAmount,
 		__ink_params.GasLimit,
 		__ink_params.StorageDepositLimit,
 		util.InkContractInput{
-			Selector: "0xb4094f72",
+			Selector: "0xab2ea17c",
 			Args:     []any{token},
 		},
 	)
@@ -1539,7 +1767,7 @@ func (c *Token) QueryGetErc20CountSol(
 		__ink_params.GasLimit,
 		__ink_params.StorageDepositLimit,
 		util.InkContractInput{
-			Selector: "0xbf29e1a7",
+			Selector: "0xd904d11e",
 			Args:     []any{},
 		},
 	)
@@ -1551,19 +1779,19 @@ func (c *Token) QueryGetErc20CountSol(
 
 func (c *Token) QueryGetErc20ListSol(
 	__ink_params chain.DryRunParams,
-) (*[]Tuple_27, *chain.DryRunReturnGas, error) {
+) (*[]Tuple_28, *chain.DryRunReturnGas, error) {
 	if c.ChainClient.Debug {
 		fmt.Println()
 		util.LogWithPurple("[ DryRun   method ]", "get_erc20_list_sol")
 	}
-	v, gas, err := chain.DryRunInk[[]Tuple_27](
+	v, gas, err := chain.DryRunInk[[]Tuple_28](
 		c,
 		__ink_params.Origin,
 		__ink_params.PayAmount,
 		__ink_params.GasLimit,
 		__ink_params.StorageDepositLimit,
 		util.InkContractInput{
-			Selector: "0x5c0c36b0",
+			Selector: "0x6657df03",
 			Args:     []any{},
 		},
 	)
@@ -1587,7 +1815,7 @@ func (c *Token) QueryGetPendingWithdrawalSol(
 		__ink_params.GasLimit,
 		__ink_params.StorageDepositLimit,
 		util.InkContractInput{
-			Selector: "0xbaa174cd",
+			Selector: "0x946f508a",
 			Args:     []any{nonce},
 		},
 	)
@@ -1611,7 +1839,7 @@ func (c *Token) DryRunClaimWithdrawalSol(
 		__ink_params.GasLimit,
 		__ink_params.StorageDepositLimit,
 		util.InkContractInput{
-			Selector: "0x0d43a902",
+			Selector: "0x71af55ee",
 			Args:     []any{nonce},
 		},
 	)
@@ -1639,7 +1867,7 @@ func (c *Token) ExecClaimWithdrawalSol(
 		gas.GasRequired,
 		gas.StorageDeposit,
 		util.InkContractInput{
-			Selector: "0x0d43a902",
+			Selector: "0x71af55ee",
 			Args:     []any{nonce},
 		},
 		__ink_params,
@@ -1659,7 +1887,7 @@ func (c *Token) CallOfClaimWithdrawalSol(
 		gas.GasRequired,
 		gas.StorageDeposit,
 		util.InkContractInput{
-			Selector: "0x0d43a902",
+			Selector: "0x71af55ee",
 			Args:     []any{nonce},
 		},
 	)
@@ -1679,7 +1907,7 @@ func (c *Token) DryRunCancelWithdrawalSol(
 		__ink_params.GasLimit,
 		__ink_params.StorageDepositLimit,
 		util.InkContractInput{
-			Selector: "0x13164112",
+			Selector: "0x2bd34cc9",
 			Args:     []any{nonce},
 		},
 	)
@@ -1707,7 +1935,7 @@ func (c *Token) ExecCancelWithdrawalSol(
 		gas.GasRequired,
 		gas.StorageDeposit,
 		util.InkContractInput{
-			Selector: "0x13164112",
+			Selector: "0x2bd34cc9",
 			Args:     []any{nonce},
 		},
 		__ink_params,
@@ -1727,7 +1955,7 @@ func (c *Token) CallOfCancelWithdrawalSol(
 		gas.GasRequired,
 		gas.StorageDeposit,
 		util.InkContractInput{
-			Selector: "0x13164112",
+			Selector: "0x2bd34cc9",
 			Args:     []any{nonce},
 		},
 	)

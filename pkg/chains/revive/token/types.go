@@ -235,12 +235,12 @@ type EventRecord struct { // Composite
 	EventType      []byte
 	EventData      [][]byte
 }
-type Tuple_25 struct { // Tuple
+type Tuple_26 struct { // Tuple
 	F0 bool
 	F1 types.U256
 	F2 types.U256
 }
-type Tuple_27 struct { // Tuple
+type Tuple_28 struct { // Tuple
 	F0 types.H160
 	F1 bool
 	F2 types.U256

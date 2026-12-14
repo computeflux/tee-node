@@ -5,6 +5,7 @@
 | 文档 | 说明 |
 |------|------|
 | [`ai-gateway-design.md`](ai-gateway-design.md) | Gateway Relay 详细设计（中间件链、适配器、路由、限流、监控） |
+| [`scheduler-relay-error-handling.md`](scheduler-relay-error-handling.md) | 调度与转发异常处理指南（错误分类、重试/排除集/熔断、流式断连归因、日志速查、故障案例） |
 | [`api-key-design.md`](api-key-design.md) | API Key 链上注册、鉴权与安全模型 |
 | [`usage-settle-design.md`](usage-settle-design.md) | 用量上链结算架构（统一批量提交 `[]Settlement`） |
 | [`usage-store-settle-design.md`](usage-store-settle-design.md) | 用量存储与结算设计 |

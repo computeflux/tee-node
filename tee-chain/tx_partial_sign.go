@@ -1,6 +1,7 @@
 package teechain
 
 import (
+	"math/big"
 	"time"
 
 	"github.com/computeflux/tee-provider/pkg/chains"
@@ -90,7 +91,19 @@ func (app *TeeChain) sendPartialSignByIds(chainId uint32, ids []uint64, proposer
 		return errors.New("sendPartialSignByIds: no valid chain calls")
 	}
 
-	batchCall, err := chain.BatchCall("batch_all", calls)
+	// EVM BLS 网关链：读 nonce()+1 折入批次消息（EVM.Data = abi.encode(nonce, datas)，
+	// 即 partial-sign 的签名消息）；substrate 链无网关，nonce 为 nil。
+	// 注意：本函数在 FinalizeTx 中执行，GatewayNextNonce 自带 RPC 超时，
+	// 失败时本轮 hub 同步报错重试，不阻塞区块提交。
+	var batchNonce *big.Int
+	if g, ok := chain.(chains.GatewayNonceApi); ok {
+		batchNonce, err = g.GatewayNextNonce()
+		if err != nil {
+			return errors.Wrap(err, "gateway nonce")
+		}
+	}
+
+	batchCall, err := chain.BatchCall("batch_all", calls, batchNonce)
 	if err != nil {
 		return errors.Wrap(err, "BatchCall error")
 	}
@@ -106,7 +119,9 @@ func (app *TeeChain) sendPartialSignByIds(chainId uint32, ids []uint64, proposer
 		return err
 	}
 
-	if err := saveCallIds(firstID, chainId, ids); err != nil {
+	// nonce 随批次持久化：SyncToHub/验证路径（buildBatchCallFromIDs）必须用
+	// 同一 nonce 重建，否则字节不一致导致部分签名验证失败。
+	if err := saveCallIds(firstID, chainId, ids, batchNonce); err != nil {
 		return err
 	}
 

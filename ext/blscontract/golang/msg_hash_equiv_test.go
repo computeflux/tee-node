@@ -3,6 +3,7 @@ package blscontract
 import (
 	"encoding/hex"
 	"encoding/json"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,15 +16,17 @@ import (
 
 // M1 assertion (docs/base-integration-plan.md): the production Go signing path's
 // msg-hash rules must match, byte for byte, the canonical Solidity encodings
-// recorded in vectors.json:
-//   - submit:      keccak256(data)
-//   - batchSubmit: keccak256(abi.encode(bytes[] datas))
-// These are exactly the rules SignAndSubmit (pkg/chains/evm/extrinsic.go) and
-// BLSSignEIP2537/hashToG1BLS12381 (pkg/dkg/dss_bls12381.go) implement.
+// recorded in vectors.json (nonce 升级后):
+//   - submit:      keccak256(abi.encode(uint256 nonce, bytes data))
+//   - batchSubmit: keccak256(abi.encode(uint256 nonce, bytes[] datas))
+// These are exactly the rules SignAndSubmit / BatchCall (encodeNonceMessage,
+// pkg/chains/evm/extrinsic.go) and BLSSignEIP2537/hashToG1BLS12381
+// (pkg/dkg/dss_bls12381.go) implement.
 
 type vectorEntry struct {
 	Name            string   `json:"name"`
 	Signers         []int    `json:"signers"`
+	Nonce           string   `json:"nonce"`
 	TargetCalldatas []string `json:"targetCalldatas"`
 	MsgHash         string   `json:"msgHash"`
 	HmG1            string   `json:"hmG1"`
@@ -69,24 +72,31 @@ func TestMsgHashRulesMatchVectors(t *testing.T) {
 		}
 		want := mustHex(t, v.MsgHash)
 
+		nonce, ok := new(big.Int).SetString(v.Nonce, 10)
+		require.True(t, ok, "%s: valid nonce %q", v.Name, v.Nonce)
+
 		if len(datas) == 1 {
-			// submit rule (SignAndSubmit signs call.EVM.Data directly;
-			// hashToG1BLS12381 maps keccak256(msg)).
-			require.Equal(t, want, crypto.Keccak256(datas[0]),
-				"%s: submit msgHash rule", v.Name)
+			// submit rule: abi.encode(uint256 nonce, bytes data)
+			// (SignAndSubmit signs call.EVM.Data; hashToG1BLS12381 maps keccak256(msg)).
+			packed, err := abi.Arguments{{Type: uint256Type}, {Type: bytesType}}.Pack(nonce, datas[0])
+			require.NoError(t, err, v.Name)
+			require.Equal(t, want, crypto.Keccak256(packed),
+				"%s: submit msgHash rule must equal keccak256(abi.encode(nonce, data))", v.Name)
 			continue
 		}
 
-		// batchSubmit rule: abi.Arguments{{Type: bytes[]}}.Pack(datas)
-		// — exactly what SignAndSubmit uses to build the batch data, and
-		// what BatchCall packs (extrinsic.go BatchCall).
-		packed, err := abi.Arguments{{Type: bytesArrType}}.Pack(datas)
+		// batchSubmit rule: abi.encode(uint256 nonce, bytes[] datas)
+		// — exactly what encodeNonceMessage builds (BatchCall / SignAndSubmit).
+		packed, err := abi.Arguments{{Type: uint256Type}, {Type: bytesArrType}}.Pack(nonce, datas)
 		require.NoError(t, err, v.Name)
 		require.Equal(t, want, crypto.Keccak256(packed),
 			"%s: batchSubmit msgHash rule must equal vectors msgHash", v.Name)
 
 		// generators self-consistency: packDynamicBytesArray == go-ethereum abi Pack
-		require.Equal(t, packDynamicBytesArray(datas), packed,
+		// (与 nonce 无关的编码自检)
+		oldPacked, err := abi.Arguments{{Type: bytesArrType}}.Pack(datas)
+		require.NoError(t, err, v.Name)
+		require.Equal(t, packDynamicBytesArray(datas), oldPacked,
 			"%s: generator encoding must equal abi.Arguments(bytes[]).Pack", v.Name)
 	}
 }

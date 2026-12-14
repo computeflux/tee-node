@@ -18,8 +18,10 @@ import (
 // pkg/dkg/dss_bls12381.go (partialSignBLS12381 + signBLS12381 + BLSSignEIP2537)
 // reproduce the full on-chain verification pipeline end-to-end:
 //   - fresh Pedersen DKG (same suite as production)
-//   - msg = target calldata; msgHash = keccak(msg) (submit rule) /
-//     keccak(abi.encode(datas)) (batch rule) — production rules
+//   - msg = abi.encode(nonce, data) (submit rule) /
+//     abi.encode(nonce, datas) (batch rule) — production rules (nonce 升级后，
+//     encodeNonceMessage, pkg/chains/evm/extrinsic.go);
+//     msgHash = keccak(msg)
 //   - hmG1 = MapFpToG1Compressed(msgHash) (hashToG1BLS12381)
 //   - sig_i = share_i.V * hmG1 with pubPoly pairing check (partialSignBLS12381)
 //   - RecoverCommit over t shares (signBLS12381)
@@ -37,11 +39,13 @@ func TestSignerPathEquivalence(t *testing.T) {
 	require.Len(t, aggPubEIP, 256)
 
 	cases := []struct {
-		name string
-		msgs [][]byte
+		name  string
+		nonce *big.Int
+		msgs  [][]byte
 	}{
-		{"submit-single", [][]byte{mockTargetExecute([]byte{0xde, 0xad, 0xbe, 0xef}, 42)}},
-		{"batchSubmit-batch", [][]byte{
+		// nonce 与 vectors.json 一致固定为 1（消费方每个用例重新部署合约，链上 nonce 从 0 起）。
+		{"submit-single", big.NewInt(1), [][]byte{mockTargetExecute([]byte{0xde, 0xad, 0xbe, 0xef}, 42)}},
+		{"batchSubmit-batch", big.NewInt(1), [][]byte{
 			mockTargetExecute([]byte{0x01}, 1),
 			mockTargetExecute([]byte{0x02, 0x03}, 2),
 			mockTargetExecute([]byte{0x04, 0x05, 0x06}, 3),
@@ -52,12 +56,15 @@ func TestSignerPathEquivalence(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, c := range cases {
-		// Production msg-hash rules (SignAndSubmit / BLSSignEIP2537).
+		// Production msg-hash rules (encodeNonceMessage / BLSSignEIP2537):
+		// 签名消息 = abi.encode(nonce, data|datas)。
 		var msg []byte
 		if len(c.msgs) == 1 {
-			msg = c.msgs[0]
+			packed, err := abi.Arguments{{Type: uint256Type}, {Type: bytesType}}.Pack(c.nonce, c.msgs[0])
+			require.NoError(t, err, c.name)
+			msg = packed
 		} else {
-			packed, err := abi.Arguments{{Type: bytesArrType}}.Pack(c.msgs)
+			packed, err := abi.Arguments{{Type: uint256Type}, {Type: bytesArrType}}.Pack(c.nonce, c.msgs)
 			require.NoError(t, err, c.name)
 			msg = packed
 		}
@@ -105,7 +112,10 @@ func TestSignerPathEquivalence(t *testing.T) {
 
 	// Negative control: a signature over msg A must not verify against the
 	// hash-to-curve point of msg B (forgery / replay of published sig).
-	origHash := crypto.Keccak256(cases[0].msgs[0])
+	// msg = abi.encode(nonce, data)（生产签名消息），换 nonce 重放同样失败。
+	origPacked, err := abi.Arguments{{Type: uint256Type}, {Type: bytesType}}.Pack(cases[0].nonce, cases[0].msgs[0])
+	require.NoError(t, err)
+	origHash := crypto.Keccak256(origPacked)
 	origSig := sigOf(t, ps, shares, threshold, n, origHash)
 	tamperedHash := crypto.Keccak256([]byte("tampered-msg"))
 	hmTampered, err := bls12381.MapFpToG1(tamperedHash)

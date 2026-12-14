@@ -263,6 +263,11 @@ type ComplexityRoot struct {
 		UptimeSLA     func(childComplexity int) int
 	}
 
+	ProviderModelKeyRefs struct {
+		KeyIds  func(childComplexity int) int
+		ModelID func(childComplexity int) int
+	}
+
 	Query struct {
 		AddressBalance         func(childComplexity int, address string) int
 		AddressTxs             func(childComplexity int, address string, page *int, pageSize *int) int
@@ -281,6 +286,7 @@ type ComplexityRoot struct {
 		GetChallenge           func(childComplexity int, token string) int
 		Models                 func(childComplexity int, keyword *string, minContext *int, maxContext *int, minPrice *int, maxPrice *int, modalities *int, offset *int, limit *int) int
 		OauthURL               func(childComplexity int, provider string, redirectURI *string) int
+		ProviderModelKeyRefs   func(childComplexity int) int
 		SecretRsa              func(childComplexity int) int
 		TeeReport              func(childComplexity int, hash string) int
 		TxDetail               func(childComplexity int, hash string) int
@@ -424,6 +430,7 @@ type QueryResolver interface {
 	Models(ctx context.Context, keyword *string, minContext *int, maxContext *int, minPrice *int, maxPrice *int, modalities *int, offset *int, limit *int) ([]*model.ModelInfoWithProvider, error)
 	EdgeModelRunningStatus(ctx context.Context, providerID int, modelNames []string) ([]*model.ModelRunningStatus, error)
 	Erc20List(ctx context.Context, chainID int) ([]*model.Erc20Item, error)
+	ProviderModelKeyRefs(ctx context.Context) ([]*model.ProviderModelKeyRefs, error)
 	TeeReport(ctx context.Context, hash string) (string, error)
 	SecretRsa(ctx context.Context) (string, error)
 }
@@ -1585,6 +1592,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.ProviderInfo.UptimeSLA(childComplexity), true
 
+	case "ProviderModelKeyRefs.keyIds":
+		if e.complexity.ProviderModelKeyRefs.KeyIds == nil {
+			break
+		}
+
+		return e.complexity.ProviderModelKeyRefs.KeyIds(childComplexity), true
+
+	case "ProviderModelKeyRefs.modelId":
+		if e.complexity.ProviderModelKeyRefs.ModelID == nil {
+			break
+		}
+
+		return e.complexity.ProviderModelKeyRefs.ModelID(childComplexity), true
+
 	case "Query.address_balance":
 		if e.complexity.Query.AddressBalance == nil {
 			break
@@ -1763,6 +1784,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Query.OauthURL(childComplexity, args["provider"].(string), args["redirectUri"].(*string)), true
+
+	case "Query.provider_model_key_refs":
+		if e.complexity.Query.ProviderModelKeyRefs == nil {
+			break
+		}
+
+		return e.complexity.Query.ProviderModelKeyRefs(childComplexity), true
 
 	case "Query.secret_rsa":
 		if e.complexity.Query.SecretRsa == nil {
@@ -2373,7 +2401,7 @@ func (ec *executionContext) introspectType(name string) (*introspection.Type, er
 	return introspection.WrapTypeFromDef(ec.Schema(), ec.Schema().Types[name]), nil
 }
 
-//go:embed "address.graphqls" "auth.graphqls" "chain.graphqls" "contract.graphqls" "edge.graphqls" "erc20.graphqls" "secret.graphqls"
+//go:embed "address.graphqls" "auth.graphqls" "chain.graphqls" "contract.graphqls" "edge.graphqls" "erc20.graphqls" "provider_key.graphqls" "secret.graphqls"
 var sourcesFS embed.FS
 
 func sourceData(filename string) string {
@@ -2391,6 +2419,7 @@ var sources = []*ast.Source{
 	{Name: "contract.graphqls", Input: sourceData("contract.graphqls"), BuiltIn: false},
 	{Name: "edge.graphqls", Input: sourceData("edge.graphqls"), BuiltIn: false},
 	{Name: "erc20.graphqls", Input: sourceData("erc20.graphqls"), BuiltIn: false},
+	{Name: "provider_key.graphqls", Input: sourceData("provider_key.graphqls"), BuiltIn: false},
 	{Name: "secret.graphqls", Input: sourceData("secret.graphqls"), BuiltIn: false},
 }
 var parsedSchema = gqlparser.MustLoadSchema(sources...)
@@ -11816,6 +11845,94 @@ func (ec *executionContext) fieldContext_ProviderInfo_createdAt(_ context.Contex
 	return fc, nil
 }
 
+func (ec *executionContext) _ProviderModelKeyRefs_modelId(ctx context.Context, field graphql.CollectedField, obj *model.ProviderModelKeyRefs) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_ProviderModelKeyRefs_modelId(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.ModelID, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_ProviderModelKeyRefs_modelId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ProviderModelKeyRefs",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ProviderModelKeyRefs_keyIds(ctx context.Context, field graphql.CollectedField, obj *model.ProviderModelKeyRefs) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_ProviderModelKeyRefs_keyIds(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.KeyIds, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]string)
+	fc.Result = res
+	return ec.marshalNString2ᚕstringᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_ProviderModelKeyRefs_keyIds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ProviderModelKeyRefs",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_address_balance(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Query_address_balance(ctx, field)
 	if err != nil {
@@ -13098,6 +13215,78 @@ func (ec *executionContext) fieldContext_Query_erc20List(ctx context.Context, fi
 	if fc.Args, err = ec.field_Query_erc20List_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_provider_model_key_refs(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Query_provider_model_key_refs(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		directive0 := func(rctx context.Context) (any, error) {
+			ctx = rctx // use context from middleware stack in children
+			return ec.resolvers.Query().ProviderModelKeyRefs(rctx)
+		}
+
+		directive1 := func(ctx context.Context) (any, error) {
+			if ec.directives.AuthCheck == nil {
+				var zeroVal []*model.ProviderModelKeyRefs
+				return zeroVal, errors.New("directive AuthCheck is not implemented")
+			}
+			return ec.directives.AuthCheck(ctx, nil, directive0)
+		}
+
+		tmp, err := directive1(rctx)
+		if err != nil {
+			return nil, graphql.ErrorOnPath(ctx, err)
+		}
+		if tmp == nil {
+			return nil, nil
+		}
+		if data, ok := tmp.([]*model.ProviderModelKeyRefs); ok {
+			return data, nil
+		}
+		return nil, fmt.Errorf(`unexpected type %T from directive, should be []*github.com/computeflux/tee-provider/pkg/model.ProviderModelKeyRefs`, tmp)
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]*model.ProviderModelKeyRefs)
+	fc.Result = res
+	return ec.marshalNProviderModelKeyRefs2ᚕᚖgithubᚗcomᚋcomputefluxᚋteeᚑproviderᚋpkgᚋmodelᚐProviderModelKeyRefsᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Query_provider_model_key_refs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "modelId":
+				return ec.fieldContext_ProviderModelKeyRefs_modelId(ctx, field)
+			case "keyIds":
+				return ec.fieldContext_ProviderModelKeyRefs_keyIds(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type ProviderModelKeyRefs", field.Name)
+		},
 	}
 	return fc, nil
 }
@@ -19775,6 +19964,50 @@ func (ec *executionContext) _ProviderInfo(ctx context.Context, sel ast.Selection
 	return out
 }
 
+var providerModelKeyRefsImplementors = []string{"ProviderModelKeyRefs"}
+
+func (ec *executionContext) _ProviderModelKeyRefs(ctx context.Context, sel ast.SelectionSet, obj *model.ProviderModelKeyRefs) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, providerModelKeyRefsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ProviderModelKeyRefs")
+		case "modelId":
+			out.Values[i] = ec._ProviderModelKeyRefs_modelId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "keyIds":
+			out.Values[i] = ec._ProviderModelKeyRefs_keyIds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var queryImplementors = []string{"Query"}
 
 func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) graphql.Marshaler {
@@ -20204,6 +20437,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_erc20List(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "provider_model_key_refs":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_provider_model_key_refs(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -21804,6 +22059,60 @@ func (ec *executionContext) marshalNOAuthURL2ᚖgithubᚗcomᚋcomputefluxᚋtee
 		return graphql.Null
 	}
 	return ec._OAuthURL(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNProviderModelKeyRefs2ᚕᚖgithubᚗcomᚋcomputefluxᚋteeᚑproviderᚋpkgᚋmodelᚐProviderModelKeyRefsᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ProviderModelKeyRefs) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNProviderModelKeyRefs2ᚖgithubᚗcomᚋcomputefluxᚋteeᚑproviderᚋpkgᚋmodelᚐProviderModelKeyRefs(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNProviderModelKeyRefs2ᚖgithubᚗcomᚋcomputefluxᚋteeᚑproviderᚋpkgᚋmodelᚐProviderModelKeyRefs(ctx context.Context, sel ast.SelectionSet, v *model.ProviderModelKeyRefs) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._ProviderModelKeyRefs(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNRecoveryResult2githubᚗcomᚋcomputefluxᚋteeᚑproviderᚋpkgᚋapiᚋgraphqlᚐRecoveryResult(ctx context.Context, sel ast.SelectionSet, v RecoveryResult) graphql.Marshaler {

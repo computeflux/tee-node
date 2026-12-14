@@ -19,7 +19,7 @@ import (
 
 func TestContract_BatchCall_InvalidMethod(t *testing.T) {
 	c := &Contract{}
-	_, err := c.BatchCall("invalid", nil)
+	_, err := c.BatchCall("invalid", nil, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not in batchMethods")
 }
@@ -33,7 +33,7 @@ func TestContract_BatchCall_ValidMethods(t *testing.T) {
 				defer func() {
 					_ = recover()
 				}()
-				_, _ = c.BatchCall(m, []chaintypes.ChainCall{})
+				_, _ = c.BatchCall(m, []chaintypes.ChainCall{}, nil)
 			})
 		})
 	}

@@ -44,6 +44,7 @@
 
 ### AI Gateway
 - [`gateway/ai-gateway-design.md`](gateway/ai-gateway-design.md) — Gateway 详细设计
+- [`gateway/scheduler-relay-error-handling.md`](gateway/scheduler-relay-error-handling.md) — 调度与转发异常处理指南（错误分类/重试/熔断/流式断连归因/日志速查/故障案例）
 - [`gateway/api-key-design.md`](gateway/api-key-design.md) — API Key 设计
 - [`gateway/usage-settle-design.md`](gateway/usage-settle-design.md) — 用量上链结算
 - [`gateway/usage-store-settle-design.md`](gateway/usage-store-settle-design.md) — 用量存储与结算

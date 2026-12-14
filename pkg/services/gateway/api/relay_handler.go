@@ -253,6 +253,11 @@ func writeRelayStream(ctx context.Context, w http.ResponseWriter, s scheduler.St
 		}
 		if chunk != nil && len(chunk.Data) > 0 {
 			if _, err := w.Write(chunk.Data); err != nil {
+				// 客户端断连常表现为写错误（broken pipe 等）：请求 ctx 已取消时归因为 ctx 错误，
+				// 让 HandleRelay 按「客户端断连」处理，不计为 provider 故障。
+				if cerr := ctx.Err(); cerr != nil {
+					return usage, cerr
+				}
 				return usage, err
 			}
 			if flusher != nil {

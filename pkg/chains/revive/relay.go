@@ -16,9 +16,13 @@ func (c *Contract) GetLatestNonce() (uint64, error) {
 }
 
 // GetRelayEvents 批量查询 events (from..=to) | Batch query events from..=to
+//
+// 新版合约 get_events 带 limit 参数，单次最多返回 100 条（合约内 MAX_QUERY_ITEMS，
+// 超出部分静默截断）；区间超过 100 时由 worker 的 relayCache（cachedMax）在下一轮
+// tick 续拉剩余 nonce，不会丢事件。
 func (c *Contract) GetRelayEvents(from, to uint64) ([]chaintypes.RelayEvent, error) {
 	param := chain.DefaultParamWithOrigin(c.signer.AccountID())
-	records, _, err := c.token.QueryGetEvents(from, to, param)
+	records, _, err := c.token.QueryGetEvents(from, to, maxQueryLimit, param)
 	if err != nil {
 		return nil, err
 	}

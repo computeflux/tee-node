@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
+	"time"
 
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/abi"
@@ -131,17 +132,78 @@ func (e *EvmChain) TxCallOfSetNextEpoch(nodeId uint64, signer crypto.PubKey) (*c
 	return &chaintypes.ChainCall{EVM: chaintypes.EvmCall{Data: data, Method: "setNextEpoch"}}, nil
 }
 
-func (e *EvmChain) BatchCall(method string, calls []chaintypes.ChainCall) (*chaintypes.ChainCall, error) {
+// gatewayNonceRPCTimeout 限制 GatewayNextNonce 的 RPC 时长。sendPartialSignByIds
+// 在 FinalizeTx（共识提交路径）中调用它，公共 RPC 卡住时不能无限阻塞区块提交：
+// 超时即报错，让本轮 hub 同步失败重试。
+const gatewayNonceRPCTimeout = 5 * time.Second
+
+// GatewayNextNonce 返回下一次网关提交必须携带的 nonce（链上 nonce() + 1）。
+// 实现 chains.GatewayNonceApi，供 tee-chain hub 同步流程读取并随批次持久化。
+func (e *EvmChain) GatewayNextNonce() (*big.Int, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), gatewayNonceRPCTimeout)
+	defer cancel()
+
+	e.mu.RLock()
+	var (
+		cur *big.Int
+		err error
+	)
+	if e.blsBase != nil {
+		cur, err = e.blsBase.Nonce(&bind.CallOpts{Context: ctx})
+	} else if e.bls != nil {
+		cur, err = e.bls.Nonce(&bind.CallOpts{Context: ctx})
+	}
+	e.mu.RUnlock()
+	if err != nil {
+		return nil, fmt.Errorf("read gateway nonce: %w", err)
+	}
+	if cur == nil {
+		return nil, errors.New("read gateway nonce: empty response")
+	}
+	return new(big.Int).Add(cur, big.NewInt(1)), nil
+}
+
+// encodeNonceMessage 构造参与链上签名的 BLS 签名消息（nonce 升级后）：
+//
+//	单笔: abi.encode(uint256 nonce, bytes data)
+//	批量: abi.encode(uint256 nonce, bytes[] datas)
+//
+// 合约对这段字节的 keccak256 做验证（EthBLS 链上 0x10 现算 hmG1；
+// BaseBLS 链上 _checkHmG1 比对调用方提供的 hmG1），因此签名必须覆盖 nonce。
+func encodeNonceMessage(nonce *big.Int, datas [][]byte, isBatch bool) ([]byte, error) {
+	uint256T, err := abi.NewType("uint256", "", nil)
+	if err != nil {
+		return nil, fmt.Errorf("new uint256 type: %w", err)
+	}
+	if isBatch {
+		bytesArrT, err := abi.NewType("bytes[]", "", nil)
+		if err != nil {
+			return nil, fmt.Errorf("new bytes[] type: %w", err)
+		}
+		return abi.Arguments{{Type: uint256T}, {Type: bytesArrT}}.Pack(nonce, datas)
+	}
+	bytesT, err := abi.NewType("bytes", "", nil)
+	if err != nil {
+		return nil, fmt.Errorf("new bytes type: %w", err)
+	}
+	return abi.Arguments{{Type: uint256T}, {Type: bytesT}}.Pack(nonce, datas[0])
+}
+
+// BatchCall 把多个调用打包成一条批次 ChainCall，并把网关 nonce 折入消息体：
+// EVM.Data = abi.encode(nonce, datas)——这正是 BLS 签名消息本身。
+//
+// nonce 由调用方（tee-chain sendPartialSignByIds 读 nonce()+1）给定并随批次
+// 持久化，buildBatchCallFromIDs 重建时必须用同一 nonce，以保证 partial-sign、
+// 聚合验证与 SyncToHub 提交用的是同一 nonce、同一消息字节。
+func (e *EvmChain) BatchCall(method string, calls []chaintypes.ChainCall, nonce *big.Int) (*chaintypes.ChainCall, error) {
+	if nonce == nil {
+		return nil, errors.New("BatchCall: nonce required (EVM gateway batch message = abi.encode(nonce, datas))")
+	}
 	datas := make([][]byte, len(calls))
 	for i, c := range calls {
 		datas[i] = c.EVM.Data
 	}
-	bytesArrType, err := abi.NewType("bytes[]", "", nil)
-	if err != nil {
-		return nil, fmt.Errorf("new bytes[] type: %w", err)
-	}
-	args := abi.Arguments{{Type: bytesArrType}}
-	data, err := args.Pack(datas)
+	data, err := encodeNonceMessage(nonce, datas, true)
 	if err != nil {
 		return nil, fmt.Errorf("pack batch: %w", err)
 	}
@@ -466,49 +528,79 @@ func (e *EvmChain) sendBLSTx(submitData []byte, untilFinalized bool, nonce uint6
 }
 
 // SignAndSubmit submits a transaction (single or batch) to the chain via the BLS gateway contract.
-// If call.Data was produced by BatchCall, it is decoded as bytes[] and routed to BLS.batchSubmit;
-// otherwise it is treated as a single call and routed to BLS.submit.
+// If call.Data was produced by BatchCall, it is decoded as abi.encode(nonce, bytes[] datas)
+// and routed to BLS.batchSubmit; otherwise it is treated as a single call and routed to BLS.submit.
 //
 // Gateway variants (selected by chainID in client.go):
-//   - EthBLS (ETH / Polkadot Hub): submit(data, negSig) — the contract maps
-//     keccak256(data) to G1 on-chain via the 0x10 precompile.
-//   - BaseBLS (Base / OP-Stack): submit(data, hmG1, negSig) — hmG1 =
-//     MAP_FP_TO_G1(keccak256(msg)) is computed off-chain (BLSSignEIP2537) and
-//     submitted with the signature. The contract only verifies the pairing
-//     e(hmG1, aggPubkey)·e(negSig, g2) == 1, so hmG1 is trusted and the
-//     signature is not bound to data on chain. aggPubkey is fixed in the
-//     contract and must equal the current DKG group key. Epoch resharing keeps
-//     that key unchanged; only a fresh DKG bootstrap produces a new one.
+//   - EthBLS (ETH / Polkadot Hub): submit(nonce, data, negSig) — the contract maps
+//     keccak256(abi.encode(nonce, data)) to G1 on-chain via the 0x10 precompile.
+//   - BaseBLS (Base / OP-Stack): submit(nonce, data, hmG1, negSig) — hmG1 =
+//     MAP_FP_TO_G1(keccak256(abi.encode(nonce, data))) is computed off-chain
+//     (BLSSignEIP2537) and the contract re-derives it on-chain (_checkHmG1), so
+//     hmG1 is bound to (nonce, data); replacing either reverts HmG1Mismatch.
+//     The pairing check only uses aggPubkey, which must equal the current DKG
+//     group key. Epoch resharing keeps that key unchanged; only a fresh DKG
+//     bootstrap produces a new one.
 //
-// The BLS message is always the exact raw bytes that PartialSign signed
-// (call.EVM.Data), so partial signatures collected off-chain recover
-// correctly: submit signs keccak256(data); batchSubmit signs
-// keccak256(abi.encode(bytes[] datas)) — BatchCall packs exactly that.
+// Nonce (防重放): the contract requires nonce == on-chain nonce() + 1 and bumps
+// nonce on success. The signed message is always abi.encode(nonce, data|datas):
+//   - Batch path (BatchCall output): the nonce is baked into call.EVM.Data by
+//     BatchCall; the signature message is call.EVM.Data itself, so the partial
+//     signatures collected off-chain (over exactly those bytes) recover correctly.
+//     The nonce used for packing is the one extracted from the data — never a
+//     fresh read, which could differ from the nonce the partials signed.
+//   - Single path (lone call, not from BatchCall): the nonce is freshly read as
+//     the on-chain nonce() + 1 and the message is re-encoded with it.
 func (e *EvmChain) SignAndSubmit(signer chain.SignerType, call chaintypes.ChainCall, untilFinalized bool, nonce uint64) error {
 	if e.bls == nil && e.blsBase == nil {
 		return errors.New("BLS contract not configured")
 	}
 
-	// Try to decode as bytes[] (produced by BatchCall)
-	var datas [][]byte
-	bytesArrType, _ := abi.NewType("bytes[]", "", nil)
-	decoded, err := abi.Arguments{{Type: bytesArrType}}.Unpack(call.EVM.Data)
-	if err == nil && len(decoded) > 0 {
-		if d, ok := decoded[0].([][]byte); ok && len(d) > 0 {
+	// Decode the batch message produced by BatchCall: abi.encode(uint256 nonce, bytes[] datas).
+	var (
+		batchNonce *big.Int
+		datas      [][]byte
+	)
+	uint256T, _ := abi.NewType("uint256", "", nil)
+	bytesArrT, _ := abi.NewType("bytes[]", "", nil)
+	decoded, err := abi.Arguments{{Type: uint256T}, {Type: bytesArrT}}.Unpack(call.EVM.Data)
+	if err == nil && len(decoded) == 2 {
+		if n, ok := decoded[0].(*big.Int); ok {
+			batchNonce = n
+		}
+		if d, ok := decoded[1].([][]byte); ok {
 			datas = d
 		}
 	}
 
-	var blsFunc string
-	if len(datas) > 0 {
+	var (
+		blsFunc     string
+		submitNonce *big.Int
+		signedMsg   []byte
+	)
+	if batchNonce != nil && len(datas) > 0 {
 		// Any call produced by BatchCall (even a single element) must use
 		// batchSubmit: the collected partial signatures cover
-		// abi.encode(bytes[] datas), not datas[0].
+		// abi.encode(nonce, datas), not datas[0].
 		blsFunc = "batchSubmit"
+		submitNonce = batchNonce
+		signedMsg = call.EVM.Data
 	} else {
+		// Single path: not a BatchCall product. The contract requires the signed
+		// message to be abi.encode(nonce, data); read the gateway nonce fresh.
+		next, nerr := e.GatewayNextNonce()
+		if nerr != nil {
+			return nerr
+		}
 		datas = [][]byte{call.EVM.Data}
 		blsFunc = "submit"
+		submitNonce = next
+		signedMsg, err = encodeNonceMessage(next, datas, false)
+		if err != nil {
+			return fmt.Errorf("encode nonce message: %w", err)
+		}
 	}
+
 	blsSigner, err := e.getBLSSigner(signer)
 	if err != nil {
 		return err
@@ -516,7 +608,7 @@ func (e *EvmChain) SignAndSubmit(signer chain.SignerType, call chaintypes.ChainC
 	if err := e.checkAggPubkey(blsSigner); err != nil {
 		return err
 	}
-	sig, negSig, hmG1EIP, err := e.blsSign(blsSigner, call.EVM.Data)
+	sig, negSig, hmG1EIP, err := e.blsSign(blsSigner, signedMsg)
 	if err != nil {
 		return fmt.Errorf("BLS sign: %w", err)
 	}
@@ -524,6 +616,7 @@ func (e *EvmChain) SignAndSubmit(signer chain.SignerType, call chaintypes.ChainC
 	util.LogWithBlue("SignAndSubmit",
 		"func:", blsFunc,
 		"calls:", len(datas),
+		"nonce:", submitNonce.String(),
 		"sig_len:", len(sig),
 		"negSig_len:", len(negSig),
 		"hmG1_len:", len(hmG1EIP),
@@ -531,7 +624,7 @@ func (e *EvmChain) SignAndSubmit(signer chain.SignerType, call chaintypes.ChainC
 
 	var submitData []byte
 	if e.blsBase != nil {
-		// BaseBLS: hmG1 supplied by the signer.
+		// BaseBLS: hmG1 supplied by the signer (on-chain _checkHmG1 binds it to (nonce, data)).
 		blsABI, err := bindings.BaseBLSMetaData.GetAbi()
 		if err != nil {
 			return fmt.Errorf("get BaseBLS ABI: %w", err)
@@ -540,9 +633,9 @@ func (e *EvmChain) SignAndSubmit(signer chain.SignerType, call chaintypes.ChainC
 			return errors.New("BaseBLS gateway: signer returned no hmG1")
 		}
 		if blsFunc == "batchSubmit" {
-			submitData, err = blsABI.Pack("batchSubmit", datas, hmG1EIP, negSig)
+			submitData, err = blsABI.Pack("batchSubmit", submitNonce, datas, hmG1EIP, negSig)
 		} else {
-			submitData, err = blsABI.Pack("submit", datas[0], hmG1EIP, negSig)
+			submitData, err = blsABI.Pack("submit", submitNonce, datas[0], hmG1EIP, negSig)
 		}
 		if err != nil {
 			return fmt.Errorf("pack BaseBLS.%s: %w", blsFunc, err)
@@ -553,9 +646,9 @@ func (e *EvmChain) SignAndSubmit(signer chain.SignerType, call chaintypes.ChainC
 			return fmt.Errorf("get BLS ABI: %w", err)
 		}
 		if blsFunc == "batchSubmit" {
-			submitData, err = blsABI.Pack("batchSubmit", datas, negSig)
+			submitData, err = blsABI.Pack("batchSubmit", submitNonce, datas, negSig)
 		} else {
-			submitData, err = blsABI.Pack("submit", datas[0], negSig)
+			submitData, err = blsABI.Pack("submit", submitNonce, datas[0], negSig)
 		}
 		if err != nil {
 			return fmt.Errorf("pack BLS.%s: %w", blsFunc, err)

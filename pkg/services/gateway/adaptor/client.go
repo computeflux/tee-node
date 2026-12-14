@@ -299,19 +299,9 @@ func (s *sseStream) Next(ctx context.Context) (*scheduler.StreamChunk, error) {
 	s.mu.Unlock()
 
 	// 优先用 caller 的 ctx(覆盖 stream ctx)
-	select {
-	case <-ctx.Done():
+	if cerr := s.ctxErr(ctx); cerr != nil {
 		s.Close()
-		return nil, ctx.Err()
-	default:
-	}
-	if s.ctx != nil {
-		select {
-		case <-s.ctx.Done():
-			s.Close()
-			return nil, s.ctx.Err()
-		default:
-		}
+		return nil, cerr
 	}
 
 	line, err := s.readLine()
@@ -328,11 +318,38 @@ func (s *sseStream) Next(ctx context.Context) (*scheduler.StreamChunk, error) {
 			s.idx++
 			return &scheduler.StreamChunk{Index: idx, IsFinal: true}, nil
 		}
+		// ctx 已取消（客户端断连等）时，openStream 的看门狗 goroutine（或 transport）
+		// 会先行关闭连接，读侧拿到的是裸 "use of closed network connection" 而非 ctx 错误。
+		// 归因为 ctx 错误，上层（HandleRelay）才能正确识别「客户端断连 ≠ provider 故障」，
+		// 避免把断连记进链上 FailCount / 熔断统计。
+		if cerr := s.ctxErr(ctx); cerr != nil {
+			s.Close()
+			return nil, cerr
+		}
 		return nil, fmt.Errorf("read sse: %w", err)
 	}
 	idx := s.idx
 	s.idx++
 	return &scheduler.StreamChunk{Data: line, Index: idx}, nil
+}
+
+// ctxErr 返回 caller ctx 或 stream ctx 中已结束者的错误（caller 优先）；都未结束返回 nil。
+func (s *sseStream) ctxErr(ctx context.Context) error {
+	if ctx != nil {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+	}
+	if s.ctx != nil {
+		select {
+		case <-s.ctx.Done():
+			return s.ctx.Err()
+		default:
+		}
+	}
+	return nil
 }
 
 // readLine 读取一行 SSE 数据（含换行符）。

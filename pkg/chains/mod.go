@@ -2,6 +2,7 @@ package chains
 
 import (
 	"fmt"
+	"math/big"
 
 	"github.com/computeflux/tee-provider/config"
 	"github.com/computeflux/tee-provider/pkg/chains/evm"
@@ -33,9 +34,20 @@ type ChainApi interface {
 	// GetErc20List 返回链上已注册的 ERC20 代币列表（含 name/symbol/decimals 等合约元数据）。
 	GetErc20List() ([]*chaintypes.Erc20Token, error)
 
-	BatchCall(method string, calls []chaintypes.ChainCall) (*chaintypes.ChainCall, error)
+	// BatchCall 把多个调用打包成一条 ChainCall。
+	// nonce 为 BLS 网关 nonce（仅 EVM 网关链需要：EVM.Data = abi.encode(nonce, datas)，
+	// 即 BLS 签名消息本身）；substrate 链无网关 nonce，传 nil 即可（实现方忽略）。
+	BatchCall(method string, calls []chaintypes.ChainCall, nonce *big.Int) (*chaintypes.ChainCall, error)
 	PartialSign(signer ink.PartialSignerType, call chaintypes.ChainCall) ([]byte, error)
 	SignAndSubmit(signer ink.SignerType, call chaintypes.ChainCall, untilFinalized bool, nonce uint64) error
+}
+
+// GatewayNonceApi —— 可选接口：带 BLS 网关的主链（目前仅 EVM）实现。
+// hub 同步流程（tee-chain sendPartialSignByIds）用它读取 nonce()+1，
+// 折入批次消息并随批次持久化，保证 partial-sign / 聚合验证 / SyncToHub 用同一 nonce。
+type GatewayNonceApi interface {
+	// GatewayNextNonce 返回下一次网关提交必须携带的 nonce（链上 nonce() + 1）。
+	GatewayNextNonce() (*big.Int, error)
 }
 
 // ── MainChainApi ──────────────────────────────────────────

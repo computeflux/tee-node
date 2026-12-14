@@ -450,7 +450,7 @@ type Tuple_31 struct { // Tuple
 	F0 uint64
 	F1 SecretNode
 }
-type Tuple_38 struct { // Tuple
+type Tuple_39 struct { // Tuple
 	F0 uint64
 	F1 SecretNode
 	F2 uint32
@@ -459,7 +459,7 @@ type CodeVersion struct { // Composite
 	Signer    []byte
 	Signature []byte
 }
-type Tuple_49 struct { // Tuple
+type Tuple_50 struct { // Tuple
 	F0 uint64
 	F1 CodeVersion
 }

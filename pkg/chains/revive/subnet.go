@@ -14,6 +14,10 @@ import (
 // Worker（K8sCluster）相关消息已在新版 subnet 合约中移除，对应的
 // GetMintWorker / GetWorker / ResigerCluster 适配方法随之删除。
 
+// maxQueryLimit 是新版合约查询接口（secrets / code_versions / get_events）的单页
+// 上限：合约内 MAX_QUERY_ITEMS=100，传入更大的值会被 clamp，故直接传 100。
+const maxQueryLimit = 100
+
 // nodes
 
 // GetBootPeers 返回主链 boot nodes。新版合约的 boot_nodes 返回
@@ -49,7 +53,7 @@ func (c *Contract) GetBootPeers() ([]chaintypes.P2PAddr, error) {
 }
 
 func (c *Contract) GetNodes() ([]*chaintypes.Validator, []*crypto.PubKey, error) {
-	dsecrets, _, err := c.subnet.QuerySecrets(chain.DefaultParamWithOrigin(types.AccountID(c.signer.AccountID())))
+	dsecrets, _, err := c.subnet.QuerySecrets(maxQueryLimit, chain.DefaultParamWithOrigin(types.AccountID(c.signer.AccountID())))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -103,7 +107,7 @@ func (c *Contract) GetEpoch() (uint32, uint32, uint32, uint32, crypto.PubKey, er
 
 // code versions
 func (c *Contract) GetCodeVersions() ([]*chaintypes.CodeVersion, error) {
-	versions, _, err := c.subnet.QueryCodeVersions(chain.DefaultParamWithOrigin(types.AccountID(c.signer.AccountID())))
+	versions, _, err := c.subnet.QueryCodeVersions(maxQueryLimit, chain.DefaultParamWithOrigin(types.AccountID(c.signer.AccountID())))
 	if err != nil {
 		return nil, err
 	}

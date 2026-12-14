@@ -9,6 +9,7 @@ package teechain
 
 import (
 	"fmt"
+	"math/big"
 	"time"
 
 	"github.com/centrifuge/go-substrate-rpc-client/v4/types/codec"
@@ -41,22 +42,30 @@ func (s *TeeChain) submitSyncTxEnd(chainId uint32, ids []uint64, isSeccseed bool
 	return s.SubmitCallFromNode(tx)
 }
 
-func saveCallIds(txIndex int64, chainId uint32, ids []uint64) error {
+func saveCallIds(txIndex int64, chainId uint32, ids []uint64, nonce *big.Int) error {
 	baseKey := TxIndexPrefix + fmt.Sprint(txIndex) + "_" + fmt.Sprint(chainId)
-	if err := store.DBSetJson(store.SECRET_DB, "G", baseKey+TxIndexHubCallsSuffix, &hubCallsByIdsStore{Ids: ids}); err != nil {
+	stored := &hubCallsByIdsStore{Ids: ids}
+	if nonce != nil {
+		stored.Nonce = nonce.String()
+	}
+	if err := store.DBSetJson(store.SECRET_DB, "G", baseKey+TxIndexHubCallsSuffix, stored); err != nil {
 		return errors.Wrap(err, "Set tx hubcalls error")
 	}
 	return nil
 }
 
-// loadHubCallIds 从 tx_index 存储中恢复 hub call IDs
-func loadHubCallIds(txIndex int64, chainId uint32) ([]uint64, error) {
+// loadHubCallIds 从 tx_index 存储中恢复 hub call IDs 与网关 nonce。
+func loadHubCallIds(txIndex int64, chainId uint32) ([]uint64, *big.Int, error) {
 	baseKey := TxIndexPrefix + fmt.Sprint(txIndex) + "_" + fmt.Sprint(chainId)
 	stored, err := store.DBGetJson[hubCallsByIdsStore](store.SECRET_DB, "G", baseKey+TxIndexHubCallsSuffix)
 	if err != nil || stored == nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return stored.Ids, nil
+	var nonce *big.Int
+	if stored.Nonce != "" {
+		nonce, _ = new(big.Int).SetString(stored.Nonce, 10)
+	}
+	return stored.Ids, nonce, nil
 }
 
 // deleteBatchCallStore removes temporary batch call data for a txIndex within the given transaction.
@@ -100,7 +109,9 @@ func loadBatchCall(txIndex int64, chainId uint32) (*chaintypes.ChainCall, error)
 }
 
 // buildBatchCallFromIDs 从 batch store 加载 HubCallIndex 并打包为 ChainCall。
-func buildBatchCallFromIDs(dkgInst *dkg.DKG, chainId uint32, ids []uint64) (*chaintypes.ChainCall, error) {
+// nonce 为 sendPartialSignByIds 持久化的网关 nonce（EVM 链必需；substrate 链为 nil），
+// 必须与 partial-sign 时完全一致，保证重建字节与签名消息相同。
+func buildBatchCallFromIDs(dkgInst *dkg.DKG, chainId uint32, ids []uint64, nonce *big.Int) (*chaintypes.ChainCall, error) {
 	chain, err := chains.GetChainByID(chainId)
 	if err != nil {
 		return nil, errors.Wrap(err, "getChain error")
@@ -136,7 +147,7 @@ func buildBatchCallFromIDs(dkgInst *dkg.DKG, chainId uint32, ids []uint64) (*cha
 	if !ok {
 		return nil, errors.Errorf("chain %d does not support BatchCall", chainId)
 	}
-	return mainChain.BatchCall("batch_all", calls)
+	return mainChain.BatchCall("batch_all", calls, nonce)
 }
 
 // ── Per-chain AsyncBatchState ──────────────────────────────

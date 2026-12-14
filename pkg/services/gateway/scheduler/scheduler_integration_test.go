@@ -527,3 +527,52 @@ func TestIntegration_LogLevels(t *testing.T) {
 		t.Errorf("expected 0 error logs for happy path, got %d", errorCount)
 	}
 }
+
+// --- 场景 10: 单端点 transient 失败(EOF)第二次机会 ---
+// 复现线上 502:模型只有一个端点,首次调用遇到上游连接级 transient 错误
+// (Post "...": EOF)后 failKeys 排除了唯一端点,Select 返回 nil →
+// "no available endpoint" → 502。修复后应清空 failKeys 给同一端点退避后的
+// 第二次机会,第二次调用成功。
+func TestIntegration_SingleEndpointTransientSecondChance(t *testing.T) {
+	log := newTestLogger()
+	reg := NewRegistry()
+	routes := []*ModelRoute{{
+		Model: "deepseek-v4.1-flash", MaxConcurrency: 10,
+		Endpoints: []*Endpoint{
+			{Provider: "openai", KeyID: "key-only", KeyValue: "v", Weight: 1.0, Enabled: true, Models: []ModelKey{"*"}, Concurrency: 100, ModelUrls: map[uint16]string{1: "https://upstream.test"}},
+		},
+	}}
+	reg.Replace(routes)
+
+	cfg := DefaultConfig()
+	cfg.Log = log
+	sch := New(cfg, reg, NoopObservability())
+
+	client := newMockClient()
+	// 首次调用:连接级 transient 错误(与线上 Post "...": EOF 同类);第二次成功
+	client.QueueErrors("key-only", errors.New(`Post "https://upstream.test/chat/completions": EOF`))
+	sch.RegisterClients(map[ProviderID]ProviderClient{"openai": client})
+
+	res, err := sch.Schedule(context.Background(), Invoke{Model: "deepseek-v4.1-flash", Body: []byte(`{}`)})
+	if err != nil {
+		t.Fatalf("expected success after transient retry on single endpoint, got: %v", err)
+	}
+	if res.Meta.Provider != "openai" {
+		t.Errorf("expected openai, got: %s", res.Meta.Provider)
+	}
+	if client.callCount("key-only") != 2 {
+		t.Errorf("expected 2 calls to key-only, got %d", client.callCount("key-only"))
+	}
+	if log.Count("INFO", "clearing failKeys for transient retry") != 1 {
+		t.Errorf("expected 1 'clearing failKeys' log, got %d", log.Count("INFO", "clearing failKeys for transient retry"))
+	}
+	if log.Count("INFO", "schedule success") != 1 {
+		t.Errorf("expected 1 schedule success log, got %d", log.Count("INFO", "schedule success"))
+	}
+	if log.Count("WARN", "no available endpoint") != 0 {
+		t.Errorf("expected no 'no available endpoint' warn, got %d", log.Count("WARN", "no available endpoint"))
+	}
+	if log.Count("ERROR", "retries exhausted") != 0 {
+		t.Errorf("expected no 'retries exhausted' error, got %d", log.Count("ERROR", "retries exhausted"))
+	}
+}

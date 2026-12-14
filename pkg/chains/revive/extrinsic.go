@@ -31,7 +31,10 @@ func (c *Contract) SignAndSubmit(signer chain.SignerType, call chaintypes.ChainC
 var batchMethods = []string{"batch", "batch_all", "force_batch"}
 
 // BatchCall combines multiple calls into a single batch call.
-func (c *Contract) BatchCall(callMethod string, calls []chaintypes.ChainCall) (*chaintypes.ChainCall, error) {
+//
+// nonce 参数仅对 EVM BLS 网关链有意义（见 chains.ChainApi.BatchCall）；
+// substrate 批次 extrinsic（Utility.batch_all）不携带网关 nonce，此处忽略。
+func (c *Contract) BatchCall(callMethod string, calls []chaintypes.ChainCall, _ *big.Int) (*chaintypes.ChainCall, error) {
 	isIn := false
 	for _, m := range batchMethods {
 		if m == callMethod {

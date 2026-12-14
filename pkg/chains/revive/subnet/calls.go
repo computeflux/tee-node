@@ -113,6 +113,98 @@ func (c *Subnet) CallOfInit(
 	)
 }
 
+func (c *Subnet) QueryGov(
+	__ink_params chain.DryRunParams,
+) (*types.H160, *chain.DryRunReturnGas, error) {
+	if c.ChainClient.Debug {
+		fmt.Println()
+		util.LogWithPurple("[ DryRun   method ]", "gov")
+	}
+	v, gas, err := chain.DryRunInk[types.H160](
+		c,
+		__ink_params.Origin,
+		__ink_params.PayAmount,
+		__ink_params.GasLimit,
+		__ink_params.StorageDepositLimit,
+		util.InkContractInput{
+			Selector: "0x0513914b",
+			Args:     []any{},
+		},
+	)
+	if err != nil && !errors.Is(err, chain.ErrContractReverted) {
+		return nil, nil, err
+	}
+	return v, gas, nil
+}
+
+func (c *Subnet) DryRunCloseSudo(
+	__ink_params chain.DryRunParams,
+) (*util.Result[util.NullTuple, Error], *chain.DryRunReturnGas, error) {
+	if c.ChainClient.Debug {
+		fmt.Println()
+		util.LogWithPurple("[ DryRun   method ]", "close_sudo")
+	}
+	v, gas, err := chain.DryRunInk[util.Result[util.NullTuple, Error]](
+		c,
+		__ink_params.Origin,
+		__ink_params.PayAmount,
+		__ink_params.GasLimit,
+		__ink_params.StorageDepositLimit,
+		util.InkContractInput{
+			Selector: "0x3f3263b7",
+			Args:     []any{},
+		},
+	)
+	if err != nil && !errors.Is(err, chain.ErrContractReverted) {
+		return nil, nil, err
+	}
+	if v != nil && v.IsErr {
+		return nil, nil, errors.New("Contract Reverted: " + v.E.Error())
+	}
+
+	return v, gas, nil
+}
+
+func (c *Subnet) ExecCloseSudo(
+	__ink_params chain.ExecParams,
+) error {
+	_param := chain.DefaultParamWithOrigin(__ink_params.Signer.AccountID())
+	_param.PayAmount = __ink_params.PayAmount
+	_, gas, err := c.DryRunCloseSudo(_param)
+	if err != nil {
+		return err
+	}
+	return chain.CallInk(
+		c,
+		gas.GasRequired,
+		gas.StorageDeposit,
+		util.InkContractInput{
+			Selector: "0x3f3263b7",
+			Args:     []any{},
+		},
+		__ink_params,
+	)
+}
+
+func (c *Subnet) CallOfCloseSudo(
+	__ink_params chain.DryRunParams,
+) (*types.Call, error) {
+	_, gas, err := c.DryRunCloseSudo(__ink_params)
+	if err != nil {
+		return nil, err
+	}
+	return chain.CallOfTransaction(
+		c,
+		__ink_params.PayAmount,
+		gas.GasRequired,
+		gas.StorageDeposit,
+		util.InkContractInput{
+			Selector: "0x3f3263b7",
+			Args:     []any{},
+		},
+	)
+}
+
 func (c *Subnet) QueryEpochInfo(
 	__ink_params chain.DryRunParams,
 ) (*EpochInfo, *chain.DryRunReturnGas, error) {
@@ -350,7 +442,7 @@ func (c *Subnet) QueryGetPendingSecrets(
 }
 
 func (c *Subnet) QuerySecrets(
-	__ink_params chain.DryRunParams,
+	limit uint32, __ink_params chain.DryRunParams,
 ) (*[]Tuple_31, *chain.DryRunReturnGas, error) {
 	if c.ChainClient.Debug {
 		fmt.Println()
@@ -364,7 +456,7 @@ func (c *Subnet) QuerySecrets(
 		__ink_params.StorageDepositLimit,
 		util.InkContractInput{
 			Selector: "0xd66480a2",
-			Args:     []any{},
+			Args:     []any{limit},
 		},
 	)
 	if err != nil && !errors.Is(err, chain.ErrContractReverted) {
@@ -645,14 +737,106 @@ func (c *Subnet) CallOfSecretDelete(
 	)
 }
 
+func (c *Subnet) QuerySecretMortgage(
+	id uint64, __ink_params chain.DryRunParams,
+) (*types.U256, *chain.DryRunReturnGas, error) {
+	if c.ChainClient.Debug {
+		fmt.Println()
+		util.LogWithPurple("[ DryRun   method ]", "secret_mortgage")
+	}
+	v, gas, err := chain.DryRunInk[types.U256](
+		c,
+		__ink_params.Origin,
+		__ink_params.PayAmount,
+		__ink_params.GasLimit,
+		__ink_params.StorageDepositLimit,
+		util.InkContractInput{
+			Selector: "0x522eadc2",
+			Args:     []any{id},
+		},
+	)
+	if err != nil && !errors.Is(err, chain.ErrContractReverted) {
+		return nil, nil, err
+	}
+	return v, gas, nil
+}
+
+func (c *Subnet) DryRunSecretUnmortgage(
+	id uint64, amount types.U256, __ink_params chain.DryRunParams,
+) (*util.Result[util.NullTuple, Error], *chain.DryRunReturnGas, error) {
+	if c.ChainClient.Debug {
+		fmt.Println()
+		util.LogWithPurple("[ DryRun   method ]", "secret_unmortgage")
+	}
+	v, gas, err := chain.DryRunInk[util.Result[util.NullTuple, Error]](
+		c,
+		__ink_params.Origin,
+		__ink_params.PayAmount,
+		__ink_params.GasLimit,
+		__ink_params.StorageDepositLimit,
+		util.InkContractInput{
+			Selector: "0x224dd3d0",
+			Args:     []any{id, amount},
+		},
+	)
+	if err != nil && !errors.Is(err, chain.ErrContractReverted) {
+		return nil, nil, err
+	}
+	if v != nil && v.IsErr {
+		return nil, nil, errors.New("Contract Reverted: " + v.E.Error())
+	}
+
+	return v, gas, nil
+}
+
+func (c *Subnet) ExecSecretUnmortgage(
+	id uint64, amount types.U256, __ink_params chain.ExecParams,
+) error {
+	_param := chain.DefaultParamWithOrigin(__ink_params.Signer.AccountID())
+	_param.PayAmount = __ink_params.PayAmount
+	_, gas, err := c.DryRunSecretUnmortgage(id, amount, _param)
+	if err != nil {
+		return err
+	}
+	return chain.CallInk(
+		c,
+		gas.GasRequired,
+		gas.StorageDeposit,
+		util.InkContractInput{
+			Selector: "0x224dd3d0",
+			Args:     []any{id, amount},
+		},
+		__ink_params,
+	)
+}
+
+func (c *Subnet) CallOfSecretUnmortgage(
+	id uint64, amount types.U256, __ink_params chain.DryRunParams,
+) (*types.Call, error) {
+	_, gas, err := c.DryRunSecretUnmortgage(id, amount, __ink_params)
+	if err != nil {
+		return nil, err
+	}
+	return chain.CallOfTransaction(
+		c,
+		__ink_params.PayAmount,
+		gas.GasRequired,
+		gas.StorageDeposit,
+		util.InkContractInput{
+			Selector: "0x224dd3d0",
+			Args:     []any{id, amount},
+		},
+	)
+}
+
 func (c *Subnet) QueryValidators(
 	__ink_params chain.DryRunParams,
-) (*[]Tuple_38, *chain.DryRunReturnGas, error) {
+) (*[]Tuple_39, *chain.DryRunReturnGas, error) {
 	if c.ChainClient.Debug {
 		fmt.Println()
 		util.LogWithPurple("[ DryRun   method ]", "validators")
 	}
-	v, gas, err := chain.DryRunInk[[]Tuple_38](
+	v, gas, err := chain.DryRunInk[[]Tuple_39](
 		c,
 		__ink_params.Origin,
 		__ink_params.PayAmount,
@@ -875,12 +1059,12 @@ func (c *Subnet) CallOfSetNextEpoch(
 
 func (c *Subnet) QueryNextEpochValidators(
 	__ink_params chain.DryRunParams,
-) (*util.Result[[]Tuple_38, Error], *chain.DryRunReturnGas, error) {
+) (*util.Result[[]Tuple_39, Error], *chain.DryRunReturnGas, error) {
 	if c.ChainClient.Debug {
 		fmt.Println()
 		util.LogWithPurple("[ DryRun   method ]", "next_epoch_validators")
 	}
-	v, gas, err := chain.DryRunInk[util.Result[[]Tuple_38, Error]](
+	v, gas, err := chain.DryRunInk[util.Result[[]Tuple_39, Error]](
 		c,
 		__ink_params.Origin,
 		__ink_params.PayAmount,
@@ -1086,13 +1270,13 @@ func (c *Subnet) QueryCodeVersionLen(
 }
 
 func (c *Subnet) QueryCodeVersions(
-	__ink_params chain.DryRunParams,
-) (*[]Tuple_49, *chain.DryRunReturnGas, error) {
+	limit uint32, __ink_params chain.DryRunParams,
+) (*[]Tuple_50, *chain.DryRunReturnGas, error) {
 	if c.ChainClient.Debug {
 		fmt.Println()
 		util.LogWithPurple("[ DryRun   method ]", "code_versions")
 	}
-	v, gas, err := chain.DryRunInk[[]Tuple_49](
+	v, gas, err := chain.DryRunInk[[]Tuple_50](
 		c,
 		__ink_params.Origin,
 		__ink_params.PayAmount,
@@ -1100,7 +1284,7 @@ func (c *Subnet) QueryCodeVersions(
 		__ink_params.StorageDepositLimit,
 		util.InkContractInput{
 			Selector: "0xef58ed57",
-			Args:     []any{},
+			Args:     []any{limit},
 		},
 	)
 	if err != nil && !errors.Is(err, chain.ErrContractReverted) {

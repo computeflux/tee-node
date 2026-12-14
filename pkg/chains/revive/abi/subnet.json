@@ -56,13 +56,13 @@
         "displayName": [
           "BlockNumber"
         ],
-        "type": 5
+        "type": 9
       },
       "hash": {
         "displayName": [
           "Hash"
         ],
-        "type": 52
+        "type": 53
       },
       "nativeToEthRatio": 100000000,
       "staticBufferSize": 16384,
@@ -112,6 +112,41 @@
         "args": [],
         "default": false,
         "docs": [
+          "查询当前治理合约地址。"
+        ],
+        "label": "gov",
+        "mutates": false,
+        "payable": false,
+        "returnType": {
+          "displayName": [
+            "Result"
+          ],
+          "type": 8
+        },
+        "selector": "0x0513914b"
+      },
+      {
+        "args": [],
+        "default": false,
+        "docs": [
+          "关闭 SUDO 账户（`GOV_CONTRACT` 置零），正式把管理权交给侧链。",
+          "需先由侧链通过 `set_next_epoch` 建立 `TEE_CHAIN_MULTI_KEY`。"
+        ],
+        "label": "close_sudo",
+        "mutates": true,
+        "payable": false,
+        "returnType": {
+          "displayName": [
+            "Result"
+          ],
+          "type": 4
+        },
+        "selector": "0x3f3263b7"
+      },
+      {
+        "args": [],
+        "default": false,
+        "docs": [
           "查询当前的 epoch 信息。",
           "",
           "返回当前 epoch 编号、epoch 间隔（区块数）、上一个 epoch 的区块高度、",
@@ -130,7 +165,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 11
+          "type": 12
         },
         "selector": "0x94109a6a"
       },
@@ -143,7 +178,7 @@
               "displayName": [
                 "u32"
               ],
-              "type": 5
+              "type": 9
             }
           }
         ],
@@ -195,7 +230,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 12
+          "type": 8
         },
         "selector": "0x91ad6934"
       },
@@ -291,7 +326,18 @@
         "selector": "0xc1a85ab6"
       },
       {
-        "args": [],
+        "args": [
+          {
+            "docs": [],
+            "label": "limit",
+            "type": {
+              "displayName": [
+                "u32"
+              ],
+              "type": 9
+            }
+          }
+        ],
         "default": false,
         "docs": [
           "列出所有已注册的 Secret 节点。",
@@ -364,7 +410,7 @@
               "displayName": [
                 "u32"
               ],
-              "type": 5
+              "type": 9
             }
           },
           {
@@ -448,7 +494,7 @@
               "displayName": [
                 "u32"
               ],
-              "type": 5
+              "type": 9
             }
           }
         ],
@@ -580,6 +626,72 @@
         "selector": "0xaba6a2cd"
       },
       {
+        "args": [
+          {
+            "docs": [],
+            "label": "id",
+            "type": {
+              "displayName": [
+                "NodeID"
+              ],
+              "type": 34
+            }
+          }
+        ],
+        "default": false,
+        "docs": [
+          "查询 Secret 节点抵押余额。"
+        ],
+        "label": "secret_mortgage",
+        "mutates": false,
+        "payable": false,
+        "returnType": {
+          "displayName": [
+            "Result"
+          ],
+          "type": 38
+        },
+        "selector": "0x522eadc2"
+      },
+      {
+        "args": [
+          {
+            "docs": [],
+            "label": "id",
+            "type": {
+              "displayName": [
+                "NodeID"
+              ],
+              "type": 34
+            }
+          },
+          {
+            "docs": [],
+            "label": "amount",
+            "type": {
+              "displayName": [
+                "U256"
+              ],
+              "type": 37
+            }
+          }
+        ],
+        "default": false,
+        "docs": [
+          "取回 Secret 节点抵押（仅 owner；节点不得处于运行/待处理状态）。"
+        ],
+        "label": "secret_unmortgage",
+        "mutates": true,
+        "payable": false,
+        "returnType": {
+          "displayName": [
+            "Result"
+          ],
+          "type": 4
+        },
+        "selector": "0x224dd3d0"
+      },
+      {
         "args": [],
         "default": false,
         "docs": [
@@ -600,7 +712,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 40
+          "type": 41
         },
         "selector": "0x4ee81d24"
       },
@@ -704,12 +816,13 @@
         "docs": [
           "推进到下一个 epoch 并更新验证者集合。",
           "",
-          "侧链调用此函数来触发 epoch 切换。首次调用时会将调用者地址记录为侧链多签地址；",
-          "后续调用必须由该多签地址发起。调用时需满足距离上一个 epoch 已超过 `epoch_slot` 区块数。",
+          "侧链调用此函数来触发 epoch 切换。首次成功调用会将调用者设为真实管理员",
+          "（`TEE_CHAIN_MULTI_KEY`，侧链地址），后续仅该地址可调用。",
+          "调用时需满足距离上一个 epoch 已超过 `epoch_slot` 区块数。",
           "epoch 切换后会调用 `calc_new_validators` 合并 pending 列表，更新运行中的验证者集合。",
           "",
           "# 调用权限",
-          "首次调用可为任何人（将调用者设为侧链多签地址）；后续仅侧链多签地址可调用。",
+          "首次成功调用可为任何人（将调用者设为侧链多签）；后续仅该地址可调用。",
           "",
           "# 参数",
           "- `_node_id`：节点 ID（当前未使用，保留用于未来扩展）。",
@@ -754,7 +867,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 42
+          "type": 43
         },
         "selector": "0xa1262752"
       },
@@ -792,7 +905,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 44
+          "type": 45
         },
         "selector": "0x5d2520c5"
       },
@@ -848,7 +961,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 47
+          "type": 48
         },
         "selector": "0xe172f7f5"
       },
@@ -865,12 +978,23 @@
           "displayName": [
             "Result"
           ],
-          "type": 48
+          "type": 49
         },
         "selector": "0x6d2f266f"
       },
       {
-        "args": [],
+        "args": [
+          {
+            "docs": [],
+            "label": "limit",
+            "type": {
+              "displayName": [
+                "u32"
+              ],
+              "type": 9
+            }
+          }
+        ],
         "default": false,
         "docs": [
           "查询所有 TEE 程序版本列表"
@@ -882,7 +1006,7 @@
           "displayName": [
             "Result"
           ],
-          "type": 51
+          "type": 52
         },
         "selector": "0xef58ed57"
       }
@@ -1134,7 +1258,7 @@
       "id": 5,
       "type": {
         "def": {
-          "primitive": "u32"
+          "primitive": "u8"
         }
       }
     },
@@ -1142,40 +1266,21 @@
       "id": 6,
       "type": {
         "def": {
-          "primitive": "u32"
-        },
-        "path": [
-          "BlockNumber"
-        ]
+          "array": {
+            "len": 20,
+            "type": 5
+          }
+        }
       }
     },
     {
       "id": 7,
       "type": {
         "def": {
-          "primitive": "u8"
-        }
-      }
-    },
-    {
-      "id": 8,
-      "type": {
-        "def": {
-          "array": {
-            "len": 20,
-            "type": 7
-          }
-        }
-      }
-    },
-    {
-      "id": 9,
-      "type": {
-        "def": {
           "composite": {
             "fields": [
               {
-                "type": 8,
+                "type": 6,
                 "typeName": "[u8; 20]"
               }
             ]
@@ -1188,46 +1293,7 @@
       }
     },
     {
-      "id": 10,
-      "type": {
-        "def": {
-          "composite": {
-            "fields": [
-              {
-                "name": "epoch",
-                "type": 5,
-                "typeName": "u32"
-              },
-              {
-                "name": "epoch_slot",
-                "type": 5,
-                "typeName": "u32"
-              },
-              {
-                "name": "last_epoch_block",
-                "type": 6,
-                "typeName": "BlockNumber"
-              },
-              {
-                "name": "now",
-                "type": 6,
-                "typeName": "BlockNumber"
-              },
-              {
-                "name": "tee_chain_pub",
-                "type": 9,
-                "typeName": "Address"
-              }
-            ]
-          }
-        },
-        "path": [
-          "EpochInfo"
-        ]
-      }
-    },
-    {
-      "id": 11,
+      "id": 8,
       "type": {
         "def": {
           "variant": {
@@ -1235,7 +1301,7 @@
               {
                 "fields": [
                   {
-                    "type": 10
+                    "type": 7
                   }
                 ],
                 "index": 0,
@@ -1256,7 +1322,7 @@
         "params": [
           {
             "name": "T",
-            "type": 10
+            "type": 7
           },
           {
             "name": "E",
@@ -1269,6 +1335,64 @@
       }
     },
     {
+      "id": 9,
+      "type": {
+        "def": {
+          "primitive": "u32"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": {
+        "def": {
+          "primitive": "u32"
+        },
+        "path": [
+          "BlockNumber"
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "type": {
+        "def": {
+          "composite": {
+            "fields": [
+              {
+                "name": "epoch",
+                "type": 9,
+                "typeName": "u32"
+              },
+              {
+                "name": "epoch_slot",
+                "type": 9,
+                "typeName": "u32"
+              },
+              {
+                "name": "last_epoch_block",
+                "type": 10,
+                "typeName": "BlockNumber"
+              },
+              {
+                "name": "now",
+                "type": 10,
+                "typeName": "BlockNumber"
+              },
+              {
+                "name": "tee_chain_pub",
+                "type": 7,
+                "typeName": "Address"
+              }
+            ]
+          }
+        },
+        "path": [
+          "EpochInfo"
+        ]
+      }
+    },
+    {
       "id": 12,
       "type": {
         "def": {
@@ -1277,7 +1401,7 @@
               {
                 "fields": [
                   {
-                    "type": 9
+                    "type": 11
                   }
                 ],
                 "index": 0,
@@ -1298,7 +1422,7 @@
         "params": [
           {
             "name": "T",
-            "type": 9
+            "type": 11
           },
           {
             "name": "E",
@@ -1333,7 +1457,7 @@
       "type": {
         "def": {
           "sequence": {
-            "type": 7
+            "type": 5
           }
         },
         "path": [
@@ -1347,7 +1471,7 @@
         "def": {
           "array": {
             "len": 32,
-            "type": 7
+            "type": 5
           }
         }
       }
@@ -1385,7 +1509,7 @@
               {
                 "fields": [
                   {
-                    "type": 6
+                    "type": 10
                   }
                 ],
                 "index": 1,
@@ -1397,7 +1521,7 @@
         "params": [
           {
             "name": "T",
-            "type": 6
+            "type": 10
           }
         ],
         "path": [
@@ -1418,7 +1542,7 @@
               {
                 "fields": [
                   {
-                    "type": 5
+                    "type": 9
                   }
                 ],
                 "index": 1,
@@ -1430,7 +1554,7 @@
         "params": [
           {
             "name": "T",
-            "type": 5
+            "type": 9
           }
         ],
         "path": [
@@ -1554,7 +1678,7 @@
               },
               {
                 "name": "owner",
-                "type": 9,
+                "type": 7,
                 "typeName": "Address"
               },
               {
@@ -1569,7 +1693,7 @@
               },
               {
                 "name": "start_block",
-                "type": 6,
+                "type": 10,
                 "typeName": "BlockNumber"
               },
               {
@@ -1584,12 +1708,12 @@
               },
               {
                 "name": "port",
-                "type": 5,
+                "type": 9,
                 "typeName": "u32"
               },
               {
                 "name": "status",
-                "type": 7,
+                "type": 5,
                 "typeName": "u8"
               },
               {
@@ -1705,7 +1829,7 @@
         "def": {
           "tuple": [
             13,
-            5
+            9
           ]
         }
       }
@@ -1935,34 +2059,12 @@
       "id": 38,
       "type": {
         "def": {
-          "tuple": [
-            13,
-            24,
-            5
-          ]
-        }
-      }
-    },
-    {
-      "id": 39,
-      "type": {
-        "def": {
-          "sequence": {
-            "type": 38
-          }
-        }
-      }
-    },
-    {
-      "id": 40,
-      "type": {
-        "def": {
           "variant": {
             "variants": [
               {
                 "fields": [
                   {
-                    "type": 39
+                    "type": 37
                   }
                 ],
                 "index": 0,
@@ -1983,7 +2085,7 @@
         "params": [
           {
             "name": "T",
-            "type": 39
+            "type": 37
           },
           {
             "name": "E",
@@ -1996,6 +2098,28 @@
       }
     },
     {
+      "id": 39,
+      "type": {
+        "def": {
+          "tuple": [
+            13,
+            24,
+            9
+          ]
+        }
+      }
+    },
+    {
+      "id": 40,
+      "type": {
+        "def": {
+          "sequence": {
+            "type": 39
+          }
+        }
+      }
+    },
+    {
       "id": 41,
       "type": {
         "def": {
@@ -2004,7 +2128,49 @@
               {
                 "fields": [
                   {
-                    "type": 39
+                    "type": 40
+                  }
+                ],
+                "index": 0,
+                "name": "Ok"
+              },
+              {
+                "fields": [
+                  {
+                    "type": 3
+                  }
+                ],
+                "index": 1,
+                "name": "Err"
+              }
+            ]
+          }
+        },
+        "params": [
+          {
+            "name": "T",
+            "type": 40
+          },
+          {
+            "name": "E",
+            "type": 3
+          }
+        ],
+        "path": [
+          "Result"
+        ]
+      }
+    },
+    {
+      "id": 42,
+      "type": {
+        "def": {
+          "variant": {
+            "variants": [
+              {
+                "fields": [
+                  {
+                    "type": 40
                   }
                 ],
                 "index": 0,
@@ -2025,7 +2191,7 @@
         "params": [
           {
             "name": "T",
-            "type": 39
+            "type": 40
           },
           {
             "name": "E",
@@ -2038,7 +2204,7 @@
       }
     },
     {
-      "id": 42,
+      "id": 43,
       "type": {
         "def": {
           "variant": {
@@ -2046,7 +2212,7 @@
               {
                 "fields": [
                   {
-                    "type": 41
+                    "type": 42
                   }
                 ],
                 "index": 0,
@@ -2067,7 +2233,7 @@
         "params": [
           {
             "name": "T",
-            "type": 41
+            "type": 42
           },
           {
             "name": "E",
@@ -2080,7 +2246,7 @@
       }
     },
     {
-      "id": 43,
+      "id": 44,
       "type": {
         "def": {
           "variant": {
@@ -2122,7 +2288,7 @@
       }
     },
     {
-      "id": 44,
+      "id": 45,
       "type": {
         "def": {
           "variant": {
@@ -2130,7 +2296,7 @@
               {
                 "fields": [
                   {
-                    "type": 43
+                    "type": 44
                   }
                 ],
                 "index": 0,
@@ -2151,7 +2317,7 @@
         "params": [
           {
             "name": "T",
-            "type": 43
+            "type": 44
           },
           {
             "name": "E",
@@ -2164,7 +2330,7 @@
       }
     },
     {
-      "id": 45,
+      "id": 46,
       "type": {
         "def": {
           "composite": {
@@ -2188,7 +2354,7 @@
       }
     },
     {
-      "id": 46,
+      "id": 47,
       "type": {
         "def": {
           "variant": {
@@ -2200,7 +2366,7 @@
               {
                 "fields": [
                   {
-                    "type": 45
+                    "type": 46
                   }
                 ],
                 "index": 1,
@@ -2212,7 +2378,7 @@
         "params": [
           {
             "name": "T",
-            "type": 45
+            "type": 46
           }
         ],
         "path": [
@@ -2221,7 +2387,7 @@
       }
     },
     {
-      "id": 47,
+      "id": 48,
       "type": {
         "def": {
           "variant": {
@@ -2229,7 +2395,7 @@
               {
                 "fields": [
                   {
-                    "type": 46
+                    "type": 47
                   }
                 ],
                 "index": 0,
@@ -2250,7 +2416,7 @@
         "params": [
           {
             "name": "T",
-            "type": 46
+            "type": 47
           },
           {
             "name": "E",
@@ -2263,7 +2429,7 @@
       }
     },
     {
-      "id": 48,
+      "id": 49,
       "type": {
         "def": {
           "variant": {
@@ -2305,23 +2471,13 @@
       }
     },
     {
-      "id": 49,
+      "id": 50,
       "type": {
         "def": {
           "tuple": [
             13,
-            45
+            46
           ]
-        }
-      }
-    },
-    {
-      "id": 50,
-      "type": {
-        "def": {
-          "sequence": {
-            "type": 49
-          }
         }
       }
     },
@@ -2329,12 +2485,22 @@
       "id": 51,
       "type": {
         "def": {
+          "sequence": {
+            "type": 50
+          }
+        }
+      }
+    },
+    {
+      "id": 52,
+      "type": {
+        "def": {
           "variant": {
             "variants": [
               {
                 "fields": [
                   {
-                    "type": 50
+                    "type": 51
                   }
                 ],
                 "index": 0,
@@ -2355,7 +2521,7 @@
         "params": [
           {
             "name": "T",
-            "type": 50
+            "type": 51
           },
           {
             "name": "E",
@@ -2368,7 +2534,7 @@
       }
     },
     {
-      "id": 52,
+      "id": 53,
       "type": {
         "def": {
           "composite": {

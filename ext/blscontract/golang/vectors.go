@@ -34,13 +34,21 @@ type Vector struct {
 	Name    string `json:"name"`
 	Signers []int  `json:"signers"`
 
+	// Nonce 是签名消息中折入的网关 nonce（十进制字符串）。
+	// nonce 升级后签名摘要 = keccak256(abi.encode(nonce, data|datas))，
+	// 合约要求提交时携带同一 nonce 且等于链上 nonce()+1；消费方
+	// （evms test/BLS.js）必须用同一 nonce 提交，否则 _checkHmG1 /
+	// InvalidNonce 失败。每个向量均针对新部署合约（nonce 从 0 起），
+	// 故固定为 "1"。
+	Nonce string `json:"nonce"`
+
 	// Calldata(s) executed on the target by BLS.sol (for batchSubmit: all
 	// elements; for submit: the single element). Raw hex in JSON output.
 	TargetCalldatas [][]byte `json:"targetCalldatas"`
 
 	// The exact bytes BLS.sol hashes for this vector:
-	//   submit      -> keccak256(data)
-	//   batchSubmit -> keccak256(abi.encode(datas))
+	//   submit      -> keccak256(abi.encode(uint256 nonce, bytes data))
+	//   batchSubmit -> keccak256(abi.encode(uint256 nonce, bytes[] datas))
 	MsgHash []byte `json:"msgHash"`
 
 	// BLS12_MAP_FP_TO_G1(msgHash) in EIP-2537 uncompressed G1 (128 B)
@@ -257,6 +265,7 @@ func WriteJSON(outDir string, aggPubkey []byte, vectors []Vector) error {
 	type jsonVector struct {
 		Name            string   `json:"name"`
 		Signers         []int    `json:"signers"`
+		Nonce           string   `json:"nonce"`
 		TargetCalldatas []string `json:"targetCalldatas"`
 		MsgHash         string   `json:"msgHash"`
 		HmG1            string   `json:"hmG1"`
@@ -302,6 +311,7 @@ func WriteJSON(outDir string, aggPubkey []byte, vectors []Vector) error {
 		jv := jsonVector{
 			Name:            v.Name,
 			Signers:         v.Signers,
+			Nonce:           v.Nonce,
 			TargetCalldatas: hexList(v.TargetCalldatas),
 			MsgHash:         "0x" + hex.EncodeToString(v.MsgHash),
 			HmG1:            "0x" + hex.EncodeToString(v.HmG1),

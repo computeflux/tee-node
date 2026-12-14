@@ -54,30 +54,40 @@ func TestGenerateVectors(t *testing.T) {
 
 	type tc struct {
 		name            string
+		nonce           *big.Int
 		targetCalldatas [][]byte
 	}
+	// 所有向量的 nonce 固定为 1：消费方（evms test/BLS.js）每个用例都在
+	// beforeEach 里重新部署 BaseBLS（链上 nonce 从 0 起），提交必须带 nonce+1 = 1。
 	cases := []tc{
-		// submit(data, negSig): contract hashes keccak256(data)
-		{"submit-single", [][]byte{mockTargetExecute([]byte{0xde, 0xad, 0xbe, 0xef}, 42)}},
-		// batchSubmit(datas, negSig): contract hashes
-		// keccak256(abi.encode(datas)) — Solidity canonical encoding
-		{"batchSubmit-batch", [][]byte{
+		// submit(nonce, data, negSig): 合约哈希 keccak256(abi.encode(nonce, data))
+		{"submit-single", big.NewInt(1), [][]byte{mockTargetExecute([]byte{0xde, 0xad, 0xbe, 0xef}, 42)}},
+		// batchSubmit(nonce, datas, negSig): 合约哈希
+		// keccak256(abi.encode(nonce, datas)) — Solidity canonical encoding
+		{"batchSubmit-batch", big.NewInt(1), [][]byte{
 			mockTargetExecute([]byte{0x01}, 1),
 			mockTargetExecute([]byte{0x02, 0x03}, 2),
 			mockTargetExecute([]byte{0x04, 0x05, 0x06}, 3),
 		}},
 		// submit with a target call that always reverts -> CallFailed
-		{"submit-callfail", [][]byte{mockTargetAlwaysFails()}},
+		{"submit-callfail", big.NewInt(1), [][]byte{mockTargetAlwaysFails()}},
 	}
 
 	vectors := []Vector{}
 	for _, c := range cases {
+		// 签名消息 = abi.encode(nonce, data|datas)，与生产路径
+		// pkg/chains/evm encodeNonceMessage（SignAndSubmit/BatchCall）一致。
 		var msgHash []byte
-		switch len(c.targetCalldatas) {
-		case 1:
-			msgHash = crypto.Keccak256(c.targetCalldatas[0])
-		default:
-			msgHash = crypto.Keccak256(packDynamicBytesArray(c.targetCalldatas))
+		if len(c.targetCalldatas) == 1 {
+			packed, err := abi.Arguments{{Type: uint256Type}, {Type: bytesType}}.Pack(c.nonce, c.targetCalldatas[0])
+			require.NoError(t, err, c.name)
+			msgHash = crypto.Keccak256(packed)
+		} else {
+			bytesArrType, err := abi.NewType("bytes[]", "", nil)
+			require.NoError(t, err, c.name)
+			packed, err := abi.Arguments{{Type: uint256Type}, {Type: bytesArrType}}.Pack(c.nonce, c.targetCalldatas)
+			require.NoError(t, err, c.name)
+			msgHash = crypto.Keccak256(packed)
 		}
 
 		sig, err := SignAggregate(signers, threshold, msgHash)
@@ -85,6 +95,7 @@ func TestGenerateVectors(t *testing.T) {
 
 		v, err := BuildVector(c.name, c.targetCalldatas, msgHash, sig, groupPub)
 		require.NoError(t, err, c.name)
+		v.Nonce = c.nonce.String()
 
 		// off-chain pairing check (same formula as BLS.sol._verifyBLS)
 		require.NoError(t, VerifyPairing(v.PairingInput), c.name)

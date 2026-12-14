@@ -270,6 +270,13 @@ type ProviderInfo struct {
 	CreatedAt     int    `json:"createdAt"`
 }
 
+type ProviderModelKeyRefs struct {
+	// 模型在链上的 uint64 ID（与 list_provider_models 返回的 ID 一致）
+	ModelID int `json:"modelId"`
+	// 该模型已配置的门限加密 provider key 的 keyID 列表（十进制字符串，便于前端无损传递 u64）
+	KeyIds []string `json:"keyIds"`
+}
+
 type Query struct {
 }
 

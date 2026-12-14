@@ -178,7 +178,7 @@ EncryptedProviderKey {
 - 加密：`EncryptSecret(suite, dkgPk, providerKey明文) → (EncCmt, EncScrt)`。**无 DEK、无 AEAD 中间层**——明文 key 直接作为 secret 门限加密。
 - `KeyID` 由客户端从明文派生：`blake2b-256(明文)` 前 8 字节小端 → u64（确定性：同一 key 重复注册 = 同 KeyID 覆盖写 = 幂等轮换；验证节点不从明文重算，哈希算法无需与链上逻辑对齐）。
 - 新增独立 store（新 struct + 新 `keyPfx`），不动 `ModelInfoV2` 大结构；`ModelInfoV2` 的 `APIKeys` 明文字段已移除（未上线、无存量数据，无需迁移，`NativeVersion` 不升）。旧 `add/update/delete_model_api_key_ref` 方法删除，由 `put_provider_key` / `delete_provider_key` / `delete_provider_keys_of_model` 取代。
-- **前端不再能列出 key**：`ModelInfoV2` 无 `APIKeys` 字段、链上只有门限密文（KeyID 为单向哈希），dapp 无法回显明文/密文列表；注册与编辑模型时由用户自行输入明文 key（编辑不填 = 不动存量 key）。
+- **前端只能拿到 keyID，不能拿到明文/密文**：`ModelInfoV2` 无 `APIKeys` 字段、链上只有门限密文（KeyID 为单向哈希）。dapp 通过 owner 级只读查询 `provider_model_key_refs`（`@AuthCheck`，只返回调用者自己 provider 名下模型的 keyID）在 dashboard 展示「已配置了哪些 key」并按 keyID 删除；明文/密文均不可回读。注册与编辑模型时由用户自行输入明文 key（编辑不填 = 不动存量 key）。
 - 存储结构改动遵循仓库「合约存储迁移」约定（版本号 +1 + 幂等迁移 + codec/ABI 重生成；本场景因未上线免迁移）。
 
 ### 5.3 加密 / 解密流程（两层）

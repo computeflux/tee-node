@@ -2,6 +2,7 @@ package teechain
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/computeflux/tee-provider/pkg/chains"
 	"github.com/computeflux/tee-provider/pkg/chaintypes"
@@ -18,8 +19,12 @@ const TxIndexHubCallsSuffix = "_hubcalls"
 const PartialSigPrefix = "partial_sig_"
 
 // hubCallsByIdsStore 用于持久化 hub call IDs（替代旧的 []*model.HubCall）。
+// Nonce 为 BLS 网关 nonce（十进制字符串）：sendPartialSignByIds 读 nonce()+1
+// 折入批次消息后随 ids 一起持久化，重建路径必须用同一 nonce，否则重建字节
+// 与 partial-sign 的签名消息不一致。空 = 非网关链（substrate，无 nonce 概念）。
 type hubCallsByIdsStore struct {
-	Ids []uint64 `json:"ids"`
+	Ids   []uint64 `json:"ids"`
+	Nonce string   `json:"nonce,omitempty"`
 }
 
 // HandlePartialSign handles the block partial sign messages received via P2P.
@@ -110,10 +115,10 @@ func (s *TeeChain) validatePartialSigs(txIndex int64, chainId uint32, sigs []*mo
 		return nil, errors.Wrap(err, "getChain error")
 	}
 
-	ids, _ := loadHubCallIds(txIndex, chainId)
+	ids, batchNonce, _ := loadHubCallIds(txIndex, chainId)
 	var call *chaintypes.ChainCall
 	if len(ids) > 0 {
-		call, err = buildBatchCallFromIDs(s.dkg, chainId, ids)
+		call, err = buildBatchCallFromIDs(s.dkg, chainId, ids, batchNonce)
 	} else {
 		call, err = loadBatchCall(txIndex, chainId)
 	}
@@ -147,10 +152,10 @@ func (s *TeeChain) SyncToHub(txIndex int64, chainId uint32, sigs [][]byte) error
 	}
 
 	// 尝试从存储中恢复 hub call IDs（新路径）
-	ids, _ := loadHubCallIds(txIndex, chainId)
+	ids, batchNonce, _ := loadHubCallIds(txIndex, chainId)
 	if len(ids) > 0 {
-		// 新路径：从 batch store 重建 ChainCall
-		call, err := buildBatchCallFromIDs(s.dkg, chainId, ids)
+		// 新路径：从 batch store 重建 ChainCall（用持久化的同一 nonce）
+		call, err := buildBatchCallFromIDs(s.dkg, chainId, ids, batchNonce)
 		if err != nil {
 			return errors.Wrap(err, "buildBatchCallFromIDs")
 		}
@@ -161,7 +166,7 @@ func (s *TeeChain) SyncToHub(txIndex int64, chainId uint32, sigs [][]byte) error
 
 		err = chain.SignAndSubmit(signer, *call, false, 0)
 		if err != nil {
-			util.LogWithRed("SyncToHub", "chainId:", chainId, "error =>", err.Error())
+			logSyncToHubError(chainId, err)
 			return s.submitSyncTxEnd(chainId, ids, false)
 		}
 
@@ -182,12 +187,31 @@ func (s *TeeChain) SyncToHub(txIndex int64, chainId uint32, sigs [][]byte) error
 
 	err = chain.SignAndSubmit(signer, *call, false, 0)
 	if err != nil {
-		util.LogWithRed("SyncToHub", "chainId:", chainId, "error =>", err.Error())
+		logSyncToHubError(chainId, err)
 		return s.submitSyncTxEnd(chainId, nil, false)
 	}
 
 	util.LogWithGreen("SyncToHub", "success", "chainId", chainId)
 	return s.submitSyncTxEnd(chainId, nil, true)
+}
+
+// logSyncToHubError 记录 SyncToHub 提交失败。InvalidNonce 单独说明恢复路径：
+// 网关 nonce 已前进（partial-sign 与提交之间有其它提交落链），本批签名绑定旧
+// nonce 字节不可再用；本轮标记失败后，重试轮（SyncTxStart → sendPartialSignByIds）
+// 会重读 nonce()+1、重新收集部分签名并重提（SyncTxStart 会先 DeleteSigOfTx 清掉
+// 旧批次部分签名，不会污染新一轮）。
+func logSyncToHubError(chainId uint32, err error) {
+	if isInvalidNonceErr(err) {
+		util.LogWithRed("SyncToHub", "chainId:", chainId, "gateway nonce advanced (InvalidNonce): batch signatures stale, failing round; retry will re-read nonce and re-partial-sign")
+		return
+	}
+	util.LogWithRed("SyncToHub", "chainId:", chainId, "error =>", err.Error())
+}
+
+// isInvalidNonceErr 判断提交错误是否为网关 InvalidNonce revert。
+// revertReason 会把自定义错误解码为 "reverted: InvalidNonce" 并包进 estimate gas 错误。
+func isInvalidNonceErr(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "InvalidNonce")
 }
 
 // SavePartialSig saves the block partial signature to the global state.

@@ -1,9 +1,5 @@
 // Code generated - DO NOT EDIT.
 // This file is a generated binding and any manual changes will be lost.
-//
-// Source: revive-contract/evms contracts/BaseBLS.sol (Base / OP-Stack BLS
-// gateway, submit(data, hmG1, negSig); hmG1 supplied by the signer).
-// Regenerate with hack/evm/contract.sh build.
 
 package bindings
 
@@ -39,7 +35,7 @@ var (
 
 // BaseBLSMetaData contains all meta data concerning the BaseBLS contract.
 var BaseBLSMetaData = &bind.MetaData{
-	ABI: "[{\"inputs\":[{\"internalType\":\"address\",\"name\":\"_target\",\"type\":\"address\"},{\"internalType\":\"bytes\",\"name\":\"_g2Generator\",\"type\":\"bytes\"}],\"stateMutability\":\"nonpayable\",\"type\":\"constructor\"},{\"inputs\":[],\"name\":\"BLSSignatureInvalid\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"CallFailed\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"InvalidGeneratorLength\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"InvalidHmG1Length\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"InvalidPubkeyLength\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"InvalidSignatureLength\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"MustCallByTarget\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"PairingCallFailed\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"PubkeyNotSet\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"aggPubkey\",\"outputs\":[{\"internalType\":\"bytes\",\"name\":\"\",\"type\":\"bytes\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes[]\",\"name\":\"datas\",\"type\":\"bytes[]\"},{\"internalType\":\"bytes\",\"name\":\"hmG1\",\"type\":\"bytes\"},{\"internalType\":\"bytes\",\"name\":\"negSig\",\"type\":\"bytes\"}],\"name\":\"batchSubmit\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"g2Generator\",\"outputs\":[{\"internalType\":\"bytes\",\"name\":\"\",\"type\":\"bytes\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes\",\"name\":\"_aggPubkey\",\"type\":\"bytes\"}],\"name\":\"setAggPubkey\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes\",\"name\":\"data\",\"type\":\"bytes\"},{\"internalType\":\"bytes\",\"name\":\"hmG1\",\"type\":\"bytes\"},{\"internalType\":\"bytes\",\"name\":\"negSig\",\"type\":\"bytes\"}],\"name\":\"submit\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"target\",\"outputs\":[{\"internalType\":\"address\",\"name\":\"\",\"type\":\"address\"}],\"stateMutability\":\"view\",\"type\":\"function\"}]",
+	ABI: "[{\"inputs\":[{\"internalType\":\"address\",\"name\":\"_target\",\"type\":\"address\"},{\"internalType\":\"bytes\",\"name\":\"_g2Generator\",\"type\":\"bytes\"}],\"stateMutability\":\"nonpayable\",\"type\":\"constructor\"},{\"inputs\":[],\"name\":\"BLSSignatureInvalid\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"CallFailed\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"HmG1Mismatch\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"InvalidGeneratorLength\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"InvalidHmG1Length\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"InvalidNonce\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"InvalidPubkeyLength\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"InvalidSignatureLength\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"MapFpToG1Failed\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"MustCallByTarget\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"PairingCallFailed\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"PubkeyNotSet\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"aggPubkey\",\"outputs\":[{\"internalType\":\"bytes\",\"name\":\"\",\"type\":\"bytes\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"uint256\",\"name\":\"_nonce\",\"type\":\"uint256\"},{\"internalType\":\"bytes[]\",\"name\":\"datas\",\"type\":\"bytes[]\"},{\"internalType\":\"bytes\",\"name\":\"hmG1\",\"type\":\"bytes\"},{\"internalType\":\"bytes\",\"name\":\"negSig\",\"type\":\"bytes\"}],\"name\":\"batchSubmit\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"g2Generator\",\"outputs\":[{\"internalType\":\"bytes\",\"name\":\"\",\"type\":\"bytes\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"nonce\",\"outputs\":[{\"internalType\":\"uint256\",\"name\":\"\",\"type\":\"uint256\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes\",\"name\":\"_aggPubkey\",\"type\":\"bytes\"}],\"name\":\"setAggPubkey\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"address\",\"name\":\"_target\",\"type\":\"address\"}],\"name\":\"setTarget\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"uint256\",\"name\":\"_nonce\",\"type\":\"uint256\"},{\"internalType\":\"bytes\",\"name\":\"data\",\"type\":\"bytes\"},{\"internalType\":\"bytes\",\"name\":\"hmG1\",\"type\":\"bytes\"},{\"internalType\":\"bytes\",\"name\":\"negSig\",\"type\":\"bytes\"}],\"name\":\"submit\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"target\",\"outputs\":[{\"internalType\":\"address\",\"name\":\"\",\"type\":\"address\"}],\"stateMutability\":\"view\",\"type\":\"function\"}]",
 }
 
 // BaseBLSABI is the input ABI used to generate the binding from.
@@ -250,6 +246,37 @@ func (_BaseBLS *BaseBLSCallerSession) G2Generator() ([]byte, error) {
 	return _BaseBLS.Contract.G2Generator(&_BaseBLS.CallOpts)
 }
 
+// Nonce is a free data retrieval call binding the contract method 0xaffed0e0.
+//
+// Solidity: function nonce() view returns(uint256)
+func (_BaseBLS *BaseBLSCaller) Nonce(opts *bind.CallOpts) (*big.Int, error) {
+	var out []interface{}
+	err := _BaseBLS.contract.Call(opts, &out, "nonce")
+
+	if err != nil {
+		return *new(*big.Int), err
+	}
+
+	out0 := *abi.ConvertType(out[0], new(*big.Int)).(**big.Int)
+
+	return out0, err
+
+}
+
+// Nonce is a free data retrieval call binding the contract method 0xaffed0e0.
+//
+// Solidity: function nonce() view returns(uint256)
+func (_BaseBLS *BaseBLSSession) Nonce() (*big.Int, error) {
+	return _BaseBLS.Contract.Nonce(&_BaseBLS.CallOpts)
+}
+
+// Nonce is a free data retrieval call binding the contract method 0xaffed0e0.
+//
+// Solidity: function nonce() view returns(uint256)
+func (_BaseBLS *BaseBLSCallerSession) Nonce() (*big.Int, error) {
+	return _BaseBLS.Contract.Nonce(&_BaseBLS.CallOpts)
+}
+
 // Target is a free data retrieval call binding the contract method 0xd4b83992.
 //
 // Solidity: function target() view returns(address)
@@ -281,25 +308,25 @@ func (_BaseBLS *BaseBLSCallerSession) Target() (common.Address, error) {
 	return _BaseBLS.Contract.Target(&_BaseBLS.CallOpts)
 }
 
-// BatchSubmit is a paid mutator transaction binding the contract method 0x97e7b5d3.
+// BatchSubmit is a paid mutator transaction binding the contract method 0xd98f2b2d.
 //
-// Solidity: function batchSubmit(bytes[] datas, bytes hmG1, bytes negSig) returns()
-func (_BaseBLS *BaseBLSTransactor) BatchSubmit(opts *bind.TransactOpts, datas [][]byte, hmG1 []byte, negSig []byte) (*types.Transaction, error) {
-	return _BaseBLS.contract.Transact(opts, "batchSubmit", datas, hmG1, negSig)
+// Solidity: function batchSubmit(uint256 _nonce, bytes[] datas, bytes hmG1, bytes negSig) returns()
+func (_BaseBLS *BaseBLSTransactor) BatchSubmit(opts *bind.TransactOpts, _nonce *big.Int, datas [][]byte, hmG1 []byte, negSig []byte) (*types.Transaction, error) {
+	return _BaseBLS.contract.Transact(opts, "batchSubmit", _nonce, datas, hmG1, negSig)
 }
 
-// BatchSubmit is a paid mutator transaction binding the contract method 0x97e7b5d3.
+// BatchSubmit is a paid mutator transaction binding the contract method 0xd98f2b2d.
 //
-// Solidity: function batchSubmit(bytes[] datas, bytes hmG1, bytes negSig) returns()
-func (_BaseBLS *BaseBLSSession) BatchSubmit(datas [][]byte, hmG1 []byte, negSig []byte) (*types.Transaction, error) {
-	return _BaseBLS.Contract.BatchSubmit(&_BaseBLS.TransactOpts, datas, hmG1, negSig)
+// Solidity: function batchSubmit(uint256 _nonce, bytes[] datas, bytes hmG1, bytes negSig) returns()
+func (_BaseBLS *BaseBLSSession) BatchSubmit(_nonce *big.Int, datas [][]byte, hmG1 []byte, negSig []byte) (*types.Transaction, error) {
+	return _BaseBLS.Contract.BatchSubmit(&_BaseBLS.TransactOpts, _nonce, datas, hmG1, negSig)
 }
 
-// BatchSubmit is a paid mutator transaction binding the contract method 0x97e7b5d3.
+// BatchSubmit is a paid mutator transaction binding the contract method 0xd98f2b2d.
 //
-// Solidity: function batchSubmit(bytes[] datas, bytes hmG1, bytes negSig) returns()
-func (_BaseBLS *BaseBLSTransactorSession) BatchSubmit(datas [][]byte, hmG1 []byte, negSig []byte) (*types.Transaction, error) {
-	return _BaseBLS.Contract.BatchSubmit(&_BaseBLS.TransactOpts, datas, hmG1, negSig)
+// Solidity: function batchSubmit(uint256 _nonce, bytes[] datas, bytes hmG1, bytes negSig) returns()
+func (_BaseBLS *BaseBLSTransactorSession) BatchSubmit(_nonce *big.Int, datas [][]byte, hmG1 []byte, negSig []byte) (*types.Transaction, error) {
+	return _BaseBLS.Contract.BatchSubmit(&_BaseBLS.TransactOpts, _nonce, datas, hmG1, negSig)
 }
 
 // SetAggPubkey is a paid mutator transaction binding the contract method 0x6b78491b.
@@ -323,23 +350,44 @@ func (_BaseBLS *BaseBLSTransactorSession) SetAggPubkey(_aggPubkey []byte) (*type
 	return _BaseBLS.Contract.SetAggPubkey(&_BaseBLS.TransactOpts, _aggPubkey)
 }
 
-// Submit is a paid mutator transaction binding the contract method 0xd8585a72.
+// SetTarget is a paid mutator transaction binding the contract method 0x776d1a01.
 //
-// Solidity: function submit(bytes data, bytes hmG1, bytes negSig) returns()
-func (_BaseBLS *BaseBLSTransactor) Submit(opts *bind.TransactOpts, data []byte, hmG1 []byte, negSig []byte) (*types.Transaction, error) {
-	return _BaseBLS.contract.Transact(opts, "submit", data, hmG1, negSig)
+// Solidity: function setTarget(address _target) returns()
+func (_BaseBLS *BaseBLSTransactor) SetTarget(opts *bind.TransactOpts, _target common.Address) (*types.Transaction, error) {
+	return _BaseBLS.contract.Transact(opts, "setTarget", _target)
 }
 
-// Submit is a paid mutator transaction binding the contract method 0xd8585a72.
+// SetTarget is a paid mutator transaction binding the contract method 0x776d1a01.
 //
-// Solidity: function submit(bytes data, bytes hmG1, bytes negSig) returns()
-func (_BaseBLS *BaseBLSSession) Submit(data []byte, hmG1 []byte, negSig []byte) (*types.Transaction, error) {
-	return _BaseBLS.Contract.Submit(&_BaseBLS.TransactOpts, data, hmG1, negSig)
+// Solidity: function setTarget(address _target) returns()
+func (_BaseBLS *BaseBLSSession) SetTarget(_target common.Address) (*types.Transaction, error) {
+	return _BaseBLS.Contract.SetTarget(&_BaseBLS.TransactOpts, _target)
 }
 
-// Submit is a paid mutator transaction binding the contract method 0xd8585a72.
+// SetTarget is a paid mutator transaction binding the contract method 0x776d1a01.
 //
-// Solidity: function submit(bytes data, bytes hmG1, bytes negSig) returns()
-func (_BaseBLS *BaseBLSTransactorSession) Submit(data []byte, hmG1 []byte, negSig []byte) (*types.Transaction, error) {
-	return _BaseBLS.Contract.Submit(&_BaseBLS.TransactOpts, data, hmG1, negSig)
+// Solidity: function setTarget(address _target) returns()
+func (_BaseBLS *BaseBLSTransactorSession) SetTarget(_target common.Address) (*types.Transaction, error) {
+	return _BaseBLS.Contract.SetTarget(&_BaseBLS.TransactOpts, _target)
+}
+
+// Submit is a paid mutator transaction binding the contract method 0x984d83c0.
+//
+// Solidity: function submit(uint256 _nonce, bytes data, bytes hmG1, bytes negSig) returns()
+func (_BaseBLS *BaseBLSTransactor) Submit(opts *bind.TransactOpts, _nonce *big.Int, data []byte, hmG1 []byte, negSig []byte) (*types.Transaction, error) {
+	return _BaseBLS.contract.Transact(opts, "submit", _nonce, data, hmG1, negSig)
+}
+
+// Submit is a paid mutator transaction binding the contract method 0x984d83c0.
+//
+// Solidity: function submit(uint256 _nonce, bytes data, bytes hmG1, bytes negSig) returns()
+func (_BaseBLS *BaseBLSSession) Submit(_nonce *big.Int, data []byte, hmG1 []byte, negSig []byte) (*types.Transaction, error) {
+	return _BaseBLS.Contract.Submit(&_BaseBLS.TransactOpts, _nonce, data, hmG1, negSig)
+}
+
+// Submit is a paid mutator transaction binding the contract method 0x984d83c0.
+//
+// Solidity: function submit(uint256 _nonce, bytes data, bytes hmG1, bytes negSig) returns()
+func (_BaseBLS *BaseBLSTransactorSession) Submit(_nonce *big.Int, data []byte, hmG1 []byte, negSig []byte) (*types.Transaction, error) {
+	return _BaseBLS.Contract.Submit(&_BaseBLS.TransactOpts, _nonce, data, hmG1, negSig)
 }

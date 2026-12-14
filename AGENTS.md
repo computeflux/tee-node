@@ -93,7 +93,8 @@ OE_SIMULATION=1 ego run ./hack/build/dsecret
 
 | 脚本 | 用途 | 用法 |
 |------|------|------|
-| `hack/node0-run.sh` | 本地 node0 全量部署：ego 编译 + 签名 `dsecret`，同步到硬编码执行路径 `/home/wetee/work/Query-Web3/tee-node/hack/build/dsecret`，写入 `tee-node0.service` 的 systemd drop-in（自动重启、跳过重建、SGX 验证地址、日志 token、通知），然后重启服务。⚠️ 覆盖已部署二进制与 systemd 配置并重启本地节点，需 `sudo`；需已存在 `tee-node0.service`。 | `./hack/node0-run.sh`；`TAIL=1 ./hack/node0-run.sh`（跟随日志） |
+| `hack/node0-run.sh` | 本地 node0 全量部署（原生 systemd 流程）：ego 编译 + 签名 `dsecret`，写入 `tee-node0.service` 的 systemd drop-in（自动重启、跳过重建、SGX 验证地址、日志 token、通知），然后重启服务。⚠️ 2026-12-13 起 node0 已改用 `node0-deploy-docker.sh` 的 Docker 镜像实例运行（新编译二进制曾崩溃循环 status=2），本脚本保留作原生流程参考。⚠️ 覆盖已部署二进制与 systemd 配置并重启本地节点，需 `sudo`；需已存在 `tee-node0.service`。 | `./hack/node0-run.sh`；`TAIL=1 ./hack/node0-run.sh`（跟随日志） |
+| `hack/node0-deploy-docker.sh` | 以预构建镜像部署 node0 Docker 实例（默认 `wetee/tee-provider:2026-11-17-08_27`，`IMAGE=` 可覆盖），**不编译/签名新二进制**：先停止并禁用旧 `tee-node0.service`（否则开机抢占 30116-30118 端口与 `wetee/LOCK`），再幂等重建容器 `tee-provider-0`（挂载 `/srv/token_node0/token_chain_data` → `/token_chain_data`，端口 30116/30117/30118，`OE_SIMULATION=1`，SVS/LOG_API_TOKEN/NOTIFY/RELAY 等环境变量同 node0-run.sh 的 drop-in；`LOG_API_TOKEN` 默认沿用原 drop-in 值以保持 tee-node-monitor 兼容）。镜像必须本地已存在，缺失直接报错不自动构建。⚠️ 停/禁旧服务需 `sudo`（凭据未缓存时会提示输入密码）。回退：`docker rm -f tee-provider-0 && sudo systemctl enable --now tee-node0.service`。 | `bash hack/node0-deploy-docker.sh`；`TAIL=1 bash hack/node0-deploy-docker.sh`；`IMAGE=wetee/tee-provider:<tag> bash hack/node0-deploy-docker.sh` |
 | `hack/node1-deploy-to-test.sh [命令]` | 本地 ego 编译 + 签名后，`rsync --delete` 构建产物到 `computefluxtest:/srv/token_node1/build/`，安装/更新远端 `dsecret-node1.service` 与 `sgx-verify-service.service` 并重启；命令默认 `deploy`，另有 `logs`/`status`/`restart`/`stop`/`enable`/`disable`。⚠️ 覆盖远端二进制/unit 并重启远程节点。 | `./hack/node1-deploy-to-test.sh`；`TAIL=1 ./hack/node1-deploy-to-test.sh deploy`；`./hack/node1-deploy-to-test.sh status` |
 | `hack/node1-copy-to-test.sh` | 把本地 `/srv/token_node1/token_chain_data/` 同步到 `computefluxtest` 同路径：先备份远端 `config/p2p_node_key.sealed` 与 `config/validator_dkg_key.sealed`，删除远端 `BFT`/`data`/`config`/`wetee`，`rsync` 后恢复 sealed 私钥。⚠️ 清空远端链数据与配置，不可逆（sealed 私钥除外）。 | `./hack/node1-copy-to-test.sh` |
 | `hack/node2-deploy-docker.sh` | 读取 `hack/.version`，以 Docker 启动 node2 容器 `tee-provider-2`（端口 30136/30137/30138，挂载 `/srv/token_node2/token_chain_data`，SGX 模拟模式）。⚠️ 先 `docker rm -f tee-provider-2` 删除旧容器。 | `./hack/node2-deploy-docker.sh` |
@@ -129,7 +130,7 @@ OE_SIMULATION=1 ego run ./hack/build/dsecret
 
 **依赖与常见坑**
 - `build.sh` / `prebuild.sh` / `node0-run.sh` / `node1-deploy-to-test.sh` 需要 ego 工具链；`prebuild.sh` 固定 `/opt/ego/bin/ego-go`。ego-go 必须用独立 `GOCACHE`（`$HOME/.cache/ego-go-build`），但 `node0-run.sh` 裸调 `ego-go build` 未设置，与 `build.sh` 不一致。
-- `node0-deploy.sh` / `node1-deploy.sh` / `node2-deploy.sh` 是 **k8s 旧链路**，依赖 `hack/.version`、`envsubst`、`kubectl` 与 `worker-addon` 命名空间；`clean-k3s.sh` 已注明 k3s 废弃，当前 node0 用 systemd、node2 用 docker。
+- `node0-deploy.sh` / `node1-deploy.sh` / `node2-deploy.sh` 是 **k8s 旧链路**，依赖 `hack/.version`、`envsubst`、`kubectl` 与 `worker-addon` 命名空间；`clean-k3s.sh` 已注明 k3s 废弃，当前 node0 用 Docker 镜像实例（`node0-deploy-docker.sh`，预构建镜像、不编译）、node2 用 docker（`node2-deploy-docker.sh`，镜像取 `hack/.version`）。
 - `node1-copy-to-test.sh` / `node1-deploy-to-test.sh` 硬编码远端 `computefluxtest`，需免密 SSH + `rsync`；后者还需要远端免密 `sudo`。远端服务 GQL 端口为 `443`。
 - `node0-run.sh` 依赖已存在的 `tee-node0.service`，并会覆盖其 drop-in；`SVS_HOST` 默认 `xiaobai.asyou.me`，`LOG_API_TOKEN` 未显式设置时每次随机生成（监控侧需同步），`TAIL=1` 才会跟随日志。
 - genesis 脚本默认改 `/srv/token_node0`、`/srv/token_node1`、`/srv/token_node2`，只改文件不重启链；`update-genesis-validator.sh` 整体替换 `validators` 且 `power` 以字符串写入，用前备份并核对；`update-genesis-eth.sh` 多地址只写第一个。

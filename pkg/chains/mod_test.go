@@ -2,6 +2,7 @@ package chains
 
 import (
 	"errors"
+	"math/big"
 	"testing"
 
 	"github.com/computeflux/tee-provider/pkg/chaintypes"
@@ -34,7 +35,7 @@ func (f *fakeChain) GetRelayEvents(_, _ uint64) ([]chaintypes.RelayEvent, error)
 func (f *fakeChain) GetErc20List() ([]*chaintypes.Erc20Token, error) {
 	return nil, nil
 }
-func (f *fakeChain) BatchCall(_ string, _ []chaintypes.ChainCall) (*chaintypes.ChainCall, error) {
+func (f *fakeChain) BatchCall(_ string, _ []chaintypes.ChainCall, _ *big.Int) (*chaintypes.ChainCall, error) {
 	return nil, errors.New("not implemented")
 }
 func (f *fakeChain) PartialSign(_ ink.PartialSignerType, _ chaintypes.ChainCall) ([]byte, error) {

@@ -39,7 +39,7 @@ func TestGetSecrets(t *testing.T) {
 		panic(err)
 	}
 
-	secrets, _, err := subnetIns.QuerySecrets(chain.DefaultParamWithOrigin(pk.AccountID()))
+	secrets, _, err := subnetIns.QuerySecrets(maxQueryLimit, chain.DefaultParamWithOrigin(pk.AccountID()))
 	if err != nil {
 		util.LogWithPurple("QuerySecrets", err)
 		panic(err)

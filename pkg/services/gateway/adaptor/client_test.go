@@ -3,7 +3,9 @@ package adaptor
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
@@ -97,6 +99,56 @@ func TestSseStream_Closed(t *testing.T) {
 	// 重复 Close 幂等
 	require.NoError(t, s.Close())
 }
+
+// closeErrReader 模拟客户端断连后连接被看门狗/transport 关闭的读错误：
+// Read 先取消 ctx（模拟断连与读同时发生），再返回读侧实际拿到的 closed-connection 错误。
+type closeErrReader struct {
+	cancel context.CancelFunc
+}
+
+func (r closeErrReader) Read([]byte) (int, error) {
+	r.cancel()
+	return 0, fmt.Errorf("read tcp 172.17.0.5:33906->172.67.69.147:443: %w", net.ErrClosed)
+}
+
+// TestSseStream_ContextCanceledDuringRead 回归测试：ctx 取消与读并发时，
+// 连接会被 openStream 看门狗/transport 先行关闭，Next 必须把错误归因为
+// context.Canceled 而非裸 "use of closed network connection"——否则
+// HandleRelay 会把客户端断连记为 provider 故障（链上 FailCount、熔断统计污染）。
+func TestSseStream_ContextCanceledDuringRead(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	s := &sseStream{
+		reader: bufio.NewReaderSize(closeErrReader{cancel: cancel}, 64*1024),
+		body:   io.NopCloser(strings.NewReader("")),
+		ctx:    ctx,
+	}
+
+	_, err := s.Next(ctx)
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+// TestSseStream_UpstreamReadErrorNotMaskedByLiveCtx 反向用例：ctx 存活时的
+// 上游读错误必须原样保留（read sse: ...），不能被归因为取消。
+func TestSseStream_UpstreamReadErrorNotMaskedByLiveCtx(t *testing.T) {
+	boom := fmt.Errorf("read tcp: %w", net.ErrClosed)
+	s := &sseStream{
+		reader: bufio.NewReaderSize(&errReader{err: boom}, 64*1024),
+		body:   io.NopCloser(strings.NewReader("")),
+		ctx:    context.Background(),
+	}
+
+	_, err := s.Next(context.Background())
+	require.Error(t, err)
+	assert.ErrorIs(t, err, net.ErrClosed)
+	assert.NotErrorIs(t, err, context.Canceled)
+	assert.Contains(t, err.Error(), "read sse:")
+}
+
+type errReader struct{ err error }
+
+func (r *errReader) Read([]byte) (int, error) { return 0, r.err }
 
 func TestSseStream_CtxCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())

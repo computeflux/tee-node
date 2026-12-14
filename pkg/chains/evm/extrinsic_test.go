@@ -133,7 +133,7 @@ func TestEvmChain_TxCallOfSetNextEpoch(t *testing.T) {
 	assert.NotEmpty(t, call.EVM.Data)
 }
 
-// ── BatchCall ──────────────────────────────────────────────
+// ── BatchCall ──────────────────────────────────────
 
 func TestEvmChain_BatchCall(t *testing.T) {
 	e := &EvmChain{}
@@ -141,17 +141,67 @@ func TestEvmChain_BatchCall(t *testing.T) {
 		{EVM: chaintypes.EvmCall{Data: []byte{0x01}}},
 		{EVM: chaintypes.EvmCall{Data: []byte{0x02}}},
 	}
-	call, err := e.BatchCall("batch", calls)
+	nonce := big.NewInt(7)
+	call, err := e.BatchCall("batch", calls, nonce)
 	require.NoError(t, err)
 	assert.Equal(t, "batch", call.EVM.Method)
 	assert.NotEmpty(t, call.EVM.Data)
+
+	// 往返断言：BatchCall 输出必须能按 (uint256 nonce, bytes[] datas) 解回
+	// —— SignAndSubmit 靠这个格式提取 nonce 并直接对 EVM.Data 签名。
+	uint256T, err := abi.NewType("uint256", "", nil)
+	require.NoError(t, err)
+	bytesArrT, err := abi.NewType("bytes[]", "", nil)
+	require.NoError(t, err)
+	decoded, err := abi.Arguments{{Type: uint256T}, {Type: bytesArrT}}.Unpack(call.EVM.Data)
+	require.NoError(t, err)
+	require.Len(t, decoded, 2)
+	assert.Equal(t, 0, nonce.Cmp(decoded[0].(*big.Int)))
+	assert.Equal(t, [][]byte{{0x01}, {0x02}}, decoded[1].([][]byte))
 }
 
 func TestEvmChain_BatchCall_Empty(t *testing.T) {
 	e := &EvmChain{}
-	call, err := e.BatchCall("batch_all", []chaintypes.ChainCall{})
+	call, err := e.BatchCall("batch_all", []chaintypes.ChainCall{}, big.NewInt(1))
 	require.NoError(t, err)
 	assert.NotEmpty(t, call.EVM.Data)
+}
+
+func TestEvmChain_BatchCall_NilNonce(t *testing.T) {
+	// EVM 网关批次消息必须携带 nonce（abi.encode(nonce, datas)）；缺 nonce 直接报错，
+	// 避免静默生成链上必被 InvalidNonce 拒绝的批次。
+	e := &EvmChain{}
+	_, err := e.BatchCall("batch_all", []chaintypes.ChainCall{{EVM: chaintypes.EvmCall{Data: []byte{0x01}}}}, nil)
+	assert.ErrorContains(t, err, "nonce required")
+}
+
+// ── encodeNonceMessage ────────────────────────────────────
+
+func TestEncodeNonceMessage(t *testing.T) {
+	nonce := big.NewInt(42)
+
+	// 单笔：abi.encode(uint256, bytes)
+	single, err := encodeNonceMessage(nonce, [][]byte{{0xAA, 0xBB}}, false)
+	require.NoError(t, err)
+	uint256T, _ := abi.NewType("uint256", "", nil)
+	bytesT, _ := abi.NewType("bytes", "", nil)
+	decoded, err := abi.Arguments{{Type: uint256T}, {Type: bytesT}}.Unpack(single)
+	require.NoError(t, err)
+	assert.Equal(t, 0, nonce.Cmp(decoded[0].(*big.Int)))
+	assert.Equal(t, []byte{0xAA, 0xBB}, decoded[1].([]byte))
+
+	// 批量：abi.encode(uint256, bytes[])
+	batch, err := encodeNonceMessage(nonce, [][]byte{{0x01}, {0x02, 0x03}}, true)
+	require.NoError(t, err)
+	bytesArrT, _ := abi.NewType("bytes[]", "", nil)
+	decodedB, err := abi.Arguments{{Type: uint256T}, {Type: bytesArrT}}.Unpack(batch)
+	require.NoError(t, err)
+	assert.Equal(t, 0, nonce.Cmp(decodedB[0].(*big.Int)))
+	assert.Equal(t, [][]byte{{0x01}, {0x02, 0x03}}, decodedB[1].([][]byte))
+
+	// 与合约侧 keccak256(abi.encode(nonce, data)) 的语义一致性由链上验证保障，
+	// 此处只钉住编码格式。
+	assert.NotEqual(t, single, batch)
 }
 
 // ── CallOfMapAccount ───────────────────────────────────────

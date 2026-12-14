@@ -369,6 +369,15 @@ func (s *Scheduler) tryOneModel(
 				usedKeys = nil
 				ep, noEpReason = s.selector.Select(ctx, route, s.cfg.ColdStartSamples, skipSet(deadKeys, usedKeys, failKeys))
 			}
+			// 若失败全是 transient(连接级错误如 EOF/reset、5xx),清掉 failKeys 给同一批
+			// 端点退避后的第二次机会——否则单端点模型首次 transient 失败后 Select 排除了
+			// 唯一端点,直接 "no available endpoint" → 502,违背 ClassTransient
+			// 「同端点退避后重试」的语义。deadKeys(401/403/402)存在时绝不复活。
+			if ep == nil && len(failKeys) > 0 && len(deadKeys) == 0 {
+				s.log.Info("clearing failKeys for transient retry", "model", model, "fail_count", len(failKeys))
+				failKeys = nil
+				ep, noEpReason = s.selector.Select(ctx, route, s.cfg.ColdStartSamples, skipSet(deadKeys, usedKeys, failKeys))
+			}
 			if ep == nil {
 				s.log.Warn("no available endpoint", "model", model, "attempt", attempt, "reason", noEpReason)
 				// 让最终耗尽错误带上原因，避免上层只看到 "retries exhausted" 无从排查。
