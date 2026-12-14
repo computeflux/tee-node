@@ -1,0 +1,19 @@
+# Provider key 引用（只读）
+#
+# 自 provider key 改为「链下 DKG 门限加密 + put_provider_key」后，链上只有密文与
+# keyID（blake2b(明文) 的单向哈希），dapp 无法回读明文/密文。本查询只把**调用者
+# 自己 provider 名下**模型已配置的 keyID 暴露给登录用户，用于 dashboard 展示与
+# 逐个删除；明文与密文都不返回。
+
+type ProviderModelKeyRefs {
+  """模型在链上的 uint64 ID（与 list_provider_models 返回的 ID 一致）"""
+  modelId: Int!
+  """该模型已配置的门限加密 provider key 的 keyID 列表（十进制字符串，便于前端无损传递 u64）"""
+  keyIds: [String!]!
+}
+
+extend type Query {
+  """当前登录用户（provider owner）名下各模型已配置的 provider key keyID 列表。
+  仅返回调用者自己 provider 的模型；不返回明文或密文。"""
+  provider_model_key_refs: [ProviderModelKeyRefs!]! @AuthCheck
+}
