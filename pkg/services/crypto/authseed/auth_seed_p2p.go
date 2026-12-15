@@ -7,8 +7,8 @@ package authseed
 //
 // P2P 订阅仍由 tee-chain 的 "secret" 主题分发到本包的 HandleSecretBox
 // （通过 tee-chain.RegisterSecretBoxHandler 注册），收发行为不变。
-// 用独立的等待 channel 表（authSeedResps）与创世世代 commits 校验
-// （seed 锚定创世公钥，严禁当前纪元公钥）。
+// 用独立的等待 channel 表（authSeedResps）与当前 epoch commits 校验
+// （与应答方签名份额同代；seed 密封仍锚定创世公钥，群秘密跨轮换不变）。
 // 设计见 docs/encryption-design.md §4。
 
 import (
@@ -228,7 +228,7 @@ func ReencryptAuthSeedViaP2P(chain *teechain.TeeChain, sealed *cauth.AuthSeedSto
 				continue
 			}
 			rb := &reencReplyBytes{I: rpb.GetI(), V: rpb.GetV(), Chall: rpb.GetChall(), Proof: rpb.GetProof()}
-			// 用创世世代 commits 校验（seed 锚定创世公钥）。校验失败 = 该份额损坏，跳过（临时态）。
+			// 用当前 epoch commits 校验（与应答方签名份额同代）。校验失败 = 该份额损坏，跳过（临时态）。
 			if verr := VerifyReencryptAuthSeedReply(req, rb); verr != nil {
 				util.LogWithYellow("ReencryptAuthSeedViaP2P", "reply verify failed:", verr)
 				continue

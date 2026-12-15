@@ -20,6 +20,7 @@ import (
 	"github.com/computeflux/tee-provider/pkg/services/crypto/authseed"
 	"github.com/computeflux/tee-provider/pkg/services/wallet"
 	types "github.com/computeflux/tee-provider/pkg/storage"
+	"github.com/computeflux/tee-provider/pkg/util"
 )
 
 // RequestOtp is the resolver for the requestOTP field.
@@ -114,6 +115,9 @@ func (r *mutationResolver) SocialLogin(ctx context.Context, provider string, idT
 	}
 
 	if err != nil {
+		// OAuth 交换失败必须留痕：此前静默（仅通过 GQL 响应返回），节点日志无任何痕迹，
+		// 排查（如 Twitter secret 未配置导致的 unauthorized_client）只能靠外部探针复现。
+		util.LogWithYellow("SocialLogin", "oauth exchange failed provider:", provider, "err:", err)
 		return &AuthResponse{Success: false, Error: err.Error()}, nil
 	}
 
@@ -580,9 +584,24 @@ func (r *mutationResolver) RefreshToken(ctx context.Context, refreshToken string
 // 敏感字段（SMTP 密码/OAuth client secret）在提交前先合并为一份 JSON blob，
 // 用当前 epoch DKG 群公钥门限加密后走 set_secrets 上链（Version 合约自增）；
 // 链上只存密文，明文不落链/不落日志（docs/encryption-design.md §6）。
+//
+// 一次性闸门：secrets 已上链（说明本 mutation 曾完整成功）即拒绝再次调用。本
+// mutation 经交易池由节点签名提交（caller type 0 ⇒ 合约 CallbySystem() 恒真），
+// 合约的“仅系统可更新”拦不住借节点之手的覆盖；GQL 层又未挂 @AuthCheck，故用链上
+// secrets 状态兜底。secrets 缺失（含上次只成功 set_config 的半完成状态）则放行以
+// 允许补全。⚠️ secrets 一旦写入即不可再经此接口更新（凭据轮换需另寻途径）。
 func (r *mutationResolver) SetAuthConfig(ctx context.Context, cfg model.AuthConfigInput) (bool, error) {
+	// 0. 一次性闸门：secrets 已设置则拒绝（见上方注释）。
+	existingSecrets, err := contract.AuthGetSecrets(r.TeeChain)
+	if err != nil {
+		return false, fmt.Errorf("check existing auth secrets: %w", err)
+	}
+	if existingSecrets != nil {
+		return false, fmt.Errorf("auth secrets already set on chain: setAuthConfig is one-time and cannot be called again")
+	}
+
 	// 1. 非敏感业务配置（明文可上链：host/port/user/ID/URL 不是秘密）。
-	err := contract.AuthSetConfig(
+	err = contract.AuthSetConfig(
 		r.TeeChain,
 		cfg.SMTPHost,
 		uint32(cfg.SMTPPort),

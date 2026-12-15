@@ -89,7 +89,7 @@ func SgxVerify(reportData *model.TeeCall) (*model.TeeVerifyResult, error) {
 
 	// TODO TODO TODO TODO TODO must open
 	if report.Debug {
-		util.LogError("TEE", "debug model")
+		util.LogError("TEE", "sgx debug model")
 	}
 
 	return &model.TeeVerifyResult{

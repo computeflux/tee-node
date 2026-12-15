@@ -65,6 +65,10 @@ type TeeChain struct {
 
 	syncMu         sync.Mutex
 	syncInProgress map[string]bool // key: "{txIndex}_{chainId}"，防止重复提交主链
+
+	// batchFlight 记录已提交、尚未确认上链的 batch tx（单飞标记，见 ApplyToChain）。
+	// 仅由 applyTxLoop 单 goroutine 读写，无需加锁。
+	batchFlight *batchFlight
 }
 
 // myProposerAddress 返回本节点对应的 CometBFT proposer address

@@ -169,13 +169,23 @@ func HandleReencryptAuthSeedReq(chain *teechain.TeeChain, req *ReencryptAuthSeed
 	return &ReencryptAuthSeedReply{ReqID: req.ReqID, Reply: replyBytes}, nil
 }
 
-// VerifyReencryptAuthSeedReply 用创世世代群承诺 + reader 公钥验证一份重加密回复。
+// VerifyReencryptAuthSeedReply 用当前 epoch 群承诺 + reader 公钥验证一份重加密回复。
+//
+// ⚠️ 校验锚点用当前 epoch commits（GetDkgCommits），与 provider key 的
+// verifyProviderKeyReply 对齐；不用创世 commits（2026-12-15 修复）：epoch 轮换是
+// proactive secret sharing——个体份额刷新、群秘密/群公钥不变（当前轮换体系的
+// 基础），应答方用当前份额签名，校验必须用同代 commits；用创世 commits 会在首次
+// 轮换后必然 "failed verification"（v2 事故根因，seed 永远解不开）。seed 密文虽用
+// 创世群公钥密封，但群公钥值恒定，当前份额同样能重建。创世锚点
+// （DKG_GENESIS_PUB_KEY/COMMITS）仍用于密封侧（SealAuthSeed）与注入就绪门控。
+// 若将来验证者集合变化（群秘密轮换），seedCheck 必不匹配 → 有害态（ErrSeedCorrupt），
+// 届时需另立设计。
 func VerifyReencryptAuthSeedReply(req *ReencryptAuthSeedReq, reply *reencReplyBytes) error {
 	suite := newEd25519Suite()
 
-	commits, err := teechain.GetGenesisDkgCommits()
+	commits, err := teechain.GetDkgCommits()
 	if err != nil {
-		return fmt.Errorf("%w: genesis commits: %v", teechain.ErrDKGNotReady, err)
+		return fmt.Errorf("%w: current dkg commits: %v", teechain.ErrDKGNotReady, err)
 	}
 	poly := share.NewPubPoly(suite, nil, commits.Public)
 

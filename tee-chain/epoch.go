@@ -203,10 +203,12 @@ func (app *TeeChain) SetEpoch(epoch *model.EpochEnd, txn *types.Txn) error {
 	txn.SetKey(GLOABL_STATE, DKG_PUB_KEY, epoch.DkgPub)
 	txn.SetKey(GLOABL_STATE, DKG_PUB_COMMITS, epoch.DkgCommits)
 
-	// Anchor the genesis-era group key/commits once (first SetEpoch). The auth seed
-	// is sealed under the genesis-era group pubkey and must stay decryptable after
-	// epoch rotation (shares come from the genesis-era commits), so we freeze them
-	// here and never re-encrypt the seed. See docs/encryption-design.md §2.1.
+	// Anchor the genesis-era group key/commits once (first SetEpoch). The auth
+	// seed is sealed under the genesis-era group pubkey, so we freeze the anchor
+	// here and never re-encrypt the seed. Reply verification uses the current
+	// epoch commits: rotation is proactive secret sharing (individual shares
+	// refresh, the group secret/pubkey stays constant), so current-era shares
+	// still decrypt the genesis-sealed seed. See docs/encryption-design.md §2.1.
 	if gpk, _ := txn.Get(dbstore.ComboNamespaceKey(GLOABL_STATE, DKG_GENESIS_PUB_KEY)); len(gpk) == 0 {
 		if err := txn.SetKey(GLOABL_STATE, DKG_GENESIS_PUB_KEY, epoch.DkgPub); err != nil {
 			return err

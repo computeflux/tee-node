@@ -54,13 +54,15 @@ t = n - (n-1)/3                                                // pkg/dkg/consen
 
 | 锚点 | 公钥 | 份额 | 适用数据 | 理由 |
 |------|------|------|----------|------|
-| **根密钥锚点** | `DKG_GENESIS_PUB_KEY`（创世，冻结） | 创世份额（`GetGenesisDkgCommits()`） | **auth seed**（一切派生密钥的根） | seed 生命周期 == 全链生命周期：地址派生根不能变，宁可接受份额长期有效，也要公钥绝对稳定。**严禁用当前纪元群公钥加密 seed** |
+| **根密钥锚点** | `DKG_GENESIS_PUB_KEY`（创世，冻结） | 密封 = 创世群公钥；回复校验 = 当前 epoch commits（`GetDkgCommits()`，2026-12-15 修正） | **auth seed**（一切派生密钥的根） | seed 生命周期 == 全链生命周期：地址派生根不能变。**严禁用当前纪元群公钥加密 seed**；回复校验锚点必须与应答方签名份额同代（见下方注） |
 | **业务密钥锚点** | `DKG_PUB_KEY`（当前 epoch） | 当前 epoch 份额 | **provider key、auth 业务配置**等可轮换业务数据 | 业务数据应跟随份额轮换获得前向安全；当前部署下公钥值恒定，旧密文仍可解，解密必须用**最新份额**（份额落后的节点凑份额会失败，属可用性细节） |
 
 > 锚定不变式（实现必须钉死，单测覆盖）：
 > - 加密用的 `dkgPk` == 解密用的 `dkgPk` == 对应锚点公钥；
 > - 重加密份额承诺与加密时 `dkgPk` 同源（同一批 DKG commits）；
 > - 纪元轮换会写新的份额，但 seed 密文不随之更新、不解密重加密。
+>
+> **2026-12-15 修正（auth seed 回复校验锚点）**：上条「同源」对 auth seed 应在「群秘密」层面成立，而非「世代」层面。epoch 轮换是 proactive secret sharing——个体份额刷新、群秘密/群公钥不变（当前轮换体系的基础），应答方用**当前份额**签名，因此 `VerifyReencryptAuthSeedReply` 必须用**当前 epoch commits** 校验（与 provider key 的 `verifyProviderKeyReply` 对齐）；用创世 commits（`GetGenesisDkgCommits()`）会在首次轮换后必然 "failed verification"（v2 线上事故：200+ 次 reply verify failed，seed 永远解不开）。创世 commits 仍是**密封侧**锚点（`SealAuthSeed` / 注入就绪门控 `authSeedGenesisReady`）。回归测试：`TestVerifyReencryptAuthSeedReply_AfterShareRotation`（钉住「轮换后仍可校验 + 当前份额能解创世密封的 seed + 旧锚点必拒新世代回复」）。边界：若将来验证者集合变化（群秘密轮换），seed 将解不开且 seedCheck 必不匹配 → 有害态（ErrSeedCorrupt），届时需另立设计（本方案假设集合固定，同 §5.1）。
 
 ### 2.2 通用流程
 
@@ -306,7 +308,7 @@ SMTP 密码、OAuth client secret、relay API key 等 `AuthConfig` 业务配置�
 **auth seed（创世锚点）**
 4. DKG 就绪后各节点派生一致的三把密钥（标签见 §4.2）；未就绪时 fail-closed 且不影响共识。
 5. 篡改密文 / 份额不足 / 份额损坏三种失败可区分；损坏份额节点被判定有害退出，网络抖动不误杀。
-6. 单测钉死「seed 加密锚定创世公钥，严禁当前纪元公钥」。
+6. 单测钉死「seed 加密锚定创世公钥，严禁当前纪元公钥」；回复校验用当前 epoch commits，epoch 轮换后 seed 仍可解密（`TestVerifyReencryptAuthSeedReply_AfterShareRotation`）。
 
 **provider key（epoch 锚点）**
 7. 非验证节点无法解密；t-1 份份额解密失败；t 份成功。

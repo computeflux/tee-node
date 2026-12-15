@@ -34,7 +34,9 @@ const (
 	DKG_PUB_COMMITS = "dkg_pub_commits"
 
 	// Genesis-era anchors: frozen on the first SetEpoch and never rotated. The auth
-	// seed is sealed under (and decrypted against) these, not the current epoch's.
+	// seed is sealed under the genesis pubkey (SealAuthSeed / injection gate). Reply
+	// verification uses the current epoch commits: rotation is proactive secret
+	// sharing (group secret/pubkey constant), so both generations decrypt the seed.
 	DKG_GENESIS_PUB_KEY     = "dkg_genesis_pub_key"
 	DKG_GENESIS_PUB_COMMITS = "dkg_genesis_pub_commits"
 )
@@ -88,10 +90,13 @@ func GetDkgCommits() (*dkgtypes.KyberPoints, error) {
 	return points, nil
 }
 
-// GetGenesisDkgCommits returns the frozen genesis-era group commitments. The auth
-// seed's re-encryption replies are verified against these (same source as the
-// sealing pubkey), NOT the current epoch's — epoch rotation must not move the
-// anchor. See docs/encryption-design.md §2.1.
+// GetGenesisDkgCommits returns the frozen genesis-era group commitments. These are
+// the sealing anchor for the auth seed (SealAuthSeed / injection readiness gate).
+// Re-encryption reply verification uses the CURRENT epoch commits instead
+// (GetDkgCommits): rotation is proactive secret sharing — individual shares refresh
+// while the group secret/pubkey stays constant, so current-era shares still decrypt
+// the genesis-sealed seed, and only current-era commits match the responders'
+// signing shares. See docs/encryption-design.md §2.1.
 func GetGenesisDkgCommits() (*dkgtypes.KyberPoints, error) {
 	bt, err := store.SECRET_DB.GetKey(GLOABL_STATE, DKG_GENESIS_PUB_COMMITS)
 	if err != nil {

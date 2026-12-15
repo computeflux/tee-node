@@ -2,6 +2,7 @@ package teechain
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"fmt"
 	"time"
 
@@ -14,6 +15,24 @@ import (
 )
 
 const contractPoolNS = "POOL_TX"
+
+const (
+	// batchFlightGrace：SubmitTx 经 mempool 异步 CheckTx，交易落地（登记 pending /
+	// 进入 mempool）需要短暂时间；宽限期内不判定在途交易丢失。
+	batchFlightGrace = 5 * time.Second
+	// batchFlightTimeout：在途 batch tx 超过此时长仍未上链且已离开 mempool，视为
+	// 丢失，清除在途标记放行后续提交（pool key 已随提交删除，调用无法追回，仅解除
+	// 阻塞，避免后续提交被永久卡死）。
+	batchFlightTimeout = 60 * time.Second
+)
+
+// batchFlight 记录一笔已提交、尚未确认上链的 batch tx（单飞标记）。
+type batchFlight struct {
+	txHash      [32]byte // sha256(tx bytes)，用于查询 pending 注册表
+	nonce       uint64
+	at          time.Time
+	stuckLogged bool
+}
 
 // HasPendingContract 检查指定 dedupKey 是否已在交易池中有待处理的调用。
 func (app *TeeChain) HasPendingContract(dedupKey string) bool {
@@ -77,9 +96,45 @@ func (app *TeeChain) applyTxLoop() {
 
 // ApplyToChain 从交易池取出所有合约调用，打包为 batch 合约单交易提交。
 // 多笔 pending call 合并为 execute_batch，共用节点 nonce，原子执行。
+//
+// 单飞（single-flight）：同一时刻只允许一笔 batch tx 在途。GetNodeNextNonce 只读
+// DB 中已提交 nonce + 1，若前一笔尚未上链就再次提交，两笔会算出相同 nonce；后一笔
+// 虽能通过 CheckTx（此时 DB 尚未前进），却会在前一笔上链后被 mempool recheck 淘汰，
+// 而 pool key 已随提交删除 → 调用静默丢失（setAuthConfig 两步提交 52ms 间隔即触发）。
+// 因此前一笔确认上链（或确认丢失）之前不再提交新交易，新调用留在池中，由 Commit
+// 钩子 / 下一次提交触发的本轮处理。
+//
+// 仅由 applyTxLoop 单 goroutine 调用。
 func (app *TeeChain) ApplyToChain() {
 	if app.NodePriv == nil {
 		return
+	}
+
+	signer := app.NodePriv.ToSigner(teecrypto.SuiteEd25519)
+
+	// 0) 在途 batch tx 状态机：未确认前不提交新交易，避免 nonce 冲突
+	if f := app.batchFlight; f != nil {
+		switch {
+		case GetNodeNextNonce(signer) > f.nonce:
+			// 已上链（DB 已提交 nonce 前进）：解除在途标记
+			util.LogWithGreen("TX-POOL", fmt.Sprintf("batch tx nonce=%d committed", f.nonce))
+			app.batchFlight = nil
+		case time.Since(f.at) < batchFlightGrace:
+			// 异步 CheckTx 尚未落地，等待下一轮
+			return
+		case IsPendingTxHash(f.txHash[:]):
+			// 仍在 mempool 中排队等上链：本轮不提交
+			if !f.stuckLogged && time.Since(f.at) > batchFlightTimeout {
+				f.stuckLogged = true
+				util.LogWithYellow("TX-POOL", fmt.Sprintf("batch tx nonce=%d not committed after %s, still in mempool", f.nonce, time.Since(f.at).Round(time.Second)))
+			}
+			return
+		default:
+			// 既未上链也不在 mempool（被 CheckTx 拒绝 / app 连接异常等）：视为丢失，
+			// 解除在途标记，让池中剩余调用继续提交
+			util.LogWithRed("TX-POOL", fmt.Sprintf("batch tx nonce=%d lost (not committed, not in mempool) after %s, unblock", f.nonce, time.Since(f.at).Round(time.Second)))
+			app.batchFlight = nil
+		}
 	}
 
 	calls, keys, err := dbstore.DBGetJsonList[batch.BatchCall](dbstore.SECRET_DB, contractPoolNS, "")
@@ -117,7 +172,6 @@ func (app *TeeChain) ApplyToChain() {
 	}
 
 	// 3) 构造 batch 合约 execute_batch 调用
-	signer := app.NodePriv.ToSigner(teecrypto.SuiteEd25519)
 	nonce := GetNodeNextNonce(signer)
 	call := &model.SysCall{
 		Payload: &model.SysCall_Contract{
@@ -142,16 +196,16 @@ func (app *TeeChain) ApplyToChain() {
 		return
 	}
 
-	// 5) 提交成功，清空池中的所有相关 pending calls
+	// 5) 登记在途单飞标记，并清空池中的 pending calls
+	h := sha256.Sum256(GetTxBytes(tx))
+	app.batchFlight = &batchFlight{txHash: h, nonce: nonce, at: time.Now()}
 	for _, k := range validKeys {
-		err = dbstore.SECRET_DB.DeleteByteKey(k)
-		fmt.Println("TX-POOL delete key", string(k))
-		if err != nil {
+		if err := dbstore.SECRET_DB.DeleteByteKey(k); err != nil {
 			util.LogWithRed("TX-POOL", "delete key failed:", err)
 		}
 	}
 
-	util.LogWithGreen("TX-POOL", "batch apply complete")
+	util.LogWithGreen("TX-POOL", fmt.Sprintf("batch apply complete nonce=%d calls=%d", nonce, len(batchCalls)))
 }
 
 func contractPoolKey() string {
