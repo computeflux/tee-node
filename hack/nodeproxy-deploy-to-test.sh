@@ -59,6 +59,19 @@ done
 SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# 不要用 sudo 运行整个脚本：sudo 会重置 PATH，导致找不到用户安装的 go/openssl 等工具。
+# 脚本只在需要 root 的步骤（本机安装 agent / systemctl 等）内部调用 sudo。
+if [[ "${EUID:-$(id -u)}" -eq 0 && -n "${SUDO_USER:-}" ]]; then
+    echo "ERROR: 请以普通用户运行本脚本，不要 sudo 整个脚本（脚本仅在需要 root 的步骤内部调用 sudo）。" >&2
+    exit 1
+fi
+
+# -------------------------------------------------
+# Helpers
+# -------------------------------------------------
+log() { echo "[nodeproxy] $*"; }
+err() { echo "[nodeproxy] ERROR: $*" >&2; exit 1; }
+
 # -------------------------------------------------
 # Configuration
 # -------------------------------------------------
@@ -85,11 +98,22 @@ NP_GEOIP_MODE="${NP_GEOIP_MODE:-cidr}"
 NP_BUILD_DIR="${NP_BUILD_DIR:-$REPO_ROOT/hack/build/proxy}"
 # agent 连接 server 的地址：若未设置，通过 VPS 公网出口 IP 探测
 if [[ -z "$NP_SERVER_URL" ]]; then
-    _vps_ip=$(ssh -o ConnectTimeout=5 "$NP_VPS_HOST" "curl -s --max-time 5 ifconfig.me 2>/dev/null" 2>/dev/null || true)
+    _vps_ip=$(ssh -o ConnectTimeout=5 "$NP_VPS_HOST" "curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || curl -fsS --max-time 5 ifconfig.me 2>/dev/null || true" 2>/dev/null || true)
+    if [[ -z "$_vps_ip" ]]; then
+        # 回退 1：SSH 配置里的真实 HostName（通常是公网 IP/域名）
+        _ssh_host=$(ssh -G "$NP_VPS_HOST" 2>/dev/null | awk '$1=="hostname"{print $2; exit}' || true)
+        if [[ -n "$_ssh_host" && "$_ssh_host" != "$NP_VPS_HOST" ]]; then
+            _vps_ip="$_ssh_host"
+        fi
+    fi
+    if [[ -z "$_vps_ip" ]]; then
+        # 回退 2：公开域名解析的 IP
+        _vps_ip=$(getent ahostsv4 "$NP_PUBLIC_DOMAIN" 2>/dev/null | awk 'NR==1{print $1}' || true)
+    fi
     if [[ -n "$_vps_ip" ]]; then
         NP_SERVER_URL="$_vps_ip:$NP_TUNNEL_PORT"
     else
-        # 回退：用 VPS 内网 IP（仅同机/同网段部署有效）
+        # 回退 3：用 VPS 内网 IP（仅同机/同网段部署有效）
         _vps_ip=$(ssh -o ConnectTimeout=5 "$NP_VPS_HOST" "hostname -I 2>/dev/null | awk '{print \$1}'" 2>/dev/null || true)
         NP_SERVER_URL="${_vps_ip:-127.0.0.1}:$NP_TUNNEL_PORT"
         log "WARN: 无法获取 VPS 公网 IP，NP_SERVER_URL 回退到 $NP_SERVER_URL"
@@ -101,12 +125,6 @@ NP_SERVER_BIN="$NP_BUILD_DIR/proxy-server"
 NP_AGENT_BIN="$NP_BUILD_DIR/proxy-agent"
 NP_SERVER_SERVICE="nodeproxy-server.service"
 NP_AGENT_SERVICE="nodeproxy-agent.service"
-
-# -------------------------------------------------
-# Helpers
-# -------------------------------------------------
-log() { echo "[nodeproxy] $*"; }
-err() { echo "[nodeproxy] ERROR: $*" >&2; exit 1; }
 
 remote_exec() {
     local host="$1"; shift
