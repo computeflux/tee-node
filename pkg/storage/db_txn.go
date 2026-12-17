@@ -108,9 +108,13 @@ func (txn *Txn) Set(key, value []byte) error {
 }
 
 func (txn *Txn) Get(key []byte) ([]byte, error) {
-	v, _, err := txn.in.Get(key)
+	v, closer, err := txn.in.Get(key)
 	if err != nil {
 		return nil, err
+	}
+	// Pebble Batch.Get 返回的 Closer 必须关闭，否则会固定/泄漏内部资源与内存。
+	if closer != nil {
+		defer closer.Close()
 	}
 
 	return SECRET_DB.Unseal(v)
@@ -365,7 +369,11 @@ func (txn *Txn) Rollback() error {
 }
 
 func (txn *Txn) Commit() error {
-	return txn.in.Commit(pebble.Sync)
+	err := txn.in.Commit(pebble.Sync)
+	// Pebble Batch.Commit 不会释放 batch 资源；提交后必须 Close（归还池/释放内存）。
+	// 调用方普遍 defer txn.Rollback()，Pebble 的 Batch.Close 重复调用是安全的。
+	_ = txn.in.Close()
+	return err
 }
 
 func (txn *Txn) Count() uint32 {
