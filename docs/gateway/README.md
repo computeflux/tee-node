@@ -12,3 +12,4 @@
 | [`api-history-endpoints.md`](api-history-endpoints.md) | 充值/结算历史查询接口 |
 | [`settlement-dual-storage-design.md`](settlement-dual-storage-design.md) | 结算记录双存储设计（Provider 维度 + User 维度） |
 | [`optimizer-usage-risk-analysis.md`](optimizer-usage-risk-analysis.md) | Optimizer 用量统计风险分析 |
+| [`tool-call-id-contract.md`](tool-call-id-contract.md) | tool_call_id 全链路保真契约 + 严格模型限制（QA-R3）+ 专用错误码 `tool_call_id_rejected` |

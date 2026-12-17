@@ -137,8 +137,8 @@ func HandleRelay(w http.ResponseWriter, r *http.Request) {
 	if reqBody.Stream {
 		res, err := gw.ScheduleStream(ctx, provider, modelKey, bodyBytes, sessionID)
 		if err != nil {
-			st, msg, typ := mapScheduleError(err)
-			writeProtocolError(w, r, st, msg, typ)
+			st, msg, typ, code := mapScheduleError(err, bodyBytes)
+			writeProtocolErrorWithCode(w, r, st, msg, typ, code)
 			GATEWAYLOG().Printf("[relay] stream schedule error model=%s: %v", modelKey, err)
 			recordScheduleFailure(token, modelKey, err)
 			return
@@ -193,8 +193,8 @@ func HandleRelay(w http.ResponseWriter, r *http.Request) {
 
 	res, err := gw.Schedule(ctx, provider, modelKey, bodyBytes, sessionID)
 	if err != nil {
-		st, msg, typ := mapScheduleError(err)
-		writeProtocolError(w, r, st, msg, typ)
+		st, msg, typ, code := mapScheduleError(err, bodyBytes)
+		writeProtocolErrorWithCode(w, r, st, msg, typ, code)
 		GATEWAYLOG().Printf("[relay] schedule error model=%s: %v", modelKey, err)
 		recordScheduleFailure(token, modelKey, err)
 		return
@@ -317,8 +317,12 @@ func recordRelayUsage(token *types.GatewayTokenInfo, ep *scheduler.Endpoint, usa
 		uint64(usage.PromptTokens), uint64(usage.CompletionTokens), uint64(usage.PromptTokensDetails.CachedTokens))
 }
 
-// mapScheduleError 把 scheduler 错误映射为 HTTP 状态码 + 协议错误类型。
-func mapScheduleError(err error) (status int, msg, errType string) {
+// mapScheduleError 把 scheduler 错误映射为 HTTP 状态码 + 协议错误类型 + 专用错误码。
+// body 用于 QA-R3 判定：上游以参数拒绝类状态码（400/422）拒绝且请求含 tool workflow 时，
+// 若上游错误体没有自带更具体的 code，则附加专用错误码 tool_call_id_rejected；
+// message 始终透传上游真实原因（不再是泛化 "client error"）。
+// 注意：不得放宽到其余 4xx（401/403/404/413 等与 tool_call_id 无关，贴专用码会误导客户端）。
+func mapScheduleError(err error, body []byte) (status int, msg, errType, code string) {
 	// 先处理带具体 HTTP status 的上游错误。
 	// 注意:SchedError.Is 仅按 Class 匹配,ErrModelNotFound 也是 ClassClient,
 	// 若先走 sentinel 分支会把所有 4xx 上游错误误判成 404,因此 Status!=0 优先。
@@ -331,17 +335,31 @@ func mapScheduleError(err error) (status int, msg, errType string) {
 		case se.Status >= 400 && se.Status < 500:
 			typ = "invalid_request"
 		}
-		return se.Status, se.Message, typ
+		msg, code := se.Message, ""
+		var ue *scheduler.UpstreamError
+		if errors.As(err, &ue) {
+			// 上游错误体是结构化 JSON 时，提取其中的具体 message/code；
+			// 解析失败则保留 se.Message（scheduler 已透传上游原始错误体）。
+			if um, uc := parseUpstreamErrorBody(ue.Message); um != "" {
+				msg = um
+				code = uc
+			}
+		}
+		if (se.Status == http.StatusBadRequest || se.Status == http.StatusUnprocessableEntity) &&
+			code == "" && bodyHasToolWorkflow(body) {
+			code = ErrorCodeToolCallIDRejected
+		}
+		return se.Status, msg, typ, code
 	}
 	switch {
 	case errors.Is(err, scheduler.ErrModelNotFound):
-		return http.StatusNotFound, "model not found", "not_found"
+		return http.StatusNotFound, "model not found", "not_found", ""
 	case errors.Is(err, scheduler.ErrNoHealthyEndpoint), errors.Is(err, scheduler.ErrAllEndpointsDead):
-		return http.StatusServiceUnavailable, "no available endpoint", "server_error"
+		return http.StatusServiceUnavailable, "no available endpoint", "server_error", ""
 	case errors.Is(err, scheduler.ErrCanceled):
-		return http.StatusBadRequest, "request cancelled", "invalid_request"
+		return http.StatusBadRequest, "request cancelled", "invalid_request", ""
 	}
-	return http.StatusBadGateway, err.Error(), "server_error"
+	return http.StatusBadGateway, err.Error(), "server_error", ""
 }
 
 func convertRequest(bodyBytes []byte, inbound, provider protocol.Protocol, modelName string, providerType uint16) ([]byte, error) {

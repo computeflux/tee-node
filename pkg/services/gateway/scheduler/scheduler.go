@@ -565,7 +565,15 @@ func (s *Scheduler) tryOneModel(
 		switch class {
 		case ClassClient, ClassCancel:
 			s.log.Info("client/cancel error, aborting", "model", model, "error_class", class)
-			return nil, &SchedError{Class: class, Status: statusFromErr(err), Message: "client error", Cause: err}
+			// QA-R3: 泛化的 "client error" 会掩盖上游的真实拒绝原因（例如严格模型对
+			// tool_call_id 的 400 拒绝），客户端无从排查。带具体 status 的上游错误改为
+			// 透传上游真实错误体；其余情况（如 context 取消）保持原泛化文案。
+			return nil, &SchedError{
+				Class:   class,
+				Status:  statusFromErr(err),
+				Message: clientErrorMessage(err, class),
+				Cause:   err,
+			}
 
 		case ClassAuth:
 			breaker.RecordFailure(ep.metrics, s.log)
@@ -727,4 +735,42 @@ func statusFromErr(err error) int {
 		return ue.Status
 	}
 	return 0
+}
+
+// clientErrorMessage 构造 client/cancel 类错误的客户端可见消息。
+// 带具体 4xx status 的上游错误透传上游真实错误体（超长截断），避免客户端只看到
+// 泛化 "client error" 而无法定位真实拒绝原因（QA-R3：严格模型对 tool_call_id 的
+// 400 拒绝被泛化文案掩盖）；其余情况（如 context 取消、无 status 的错误）保持原泛化文案。
+func clientErrorMessage(err error, class ErrorClass) string {
+	if class == ClassCancel {
+		return "client error"
+	}
+	var ue *UpstreamError
+	if errors.As(err, &ue) && ue.Status >= 400 && ue.Status < 500 {
+		msg := trimUpstreamErrBody(ue.Message)
+		if msg == "" {
+			msg = "empty upstream error body"
+		}
+		return fmt.Sprintf("upstream error (status %d): %s", ue.Status, msg)
+	}
+	return "client error"
+}
+
+// trimUpstreamErrBody 对上游错误体做极简首尾空白裁剪与截断
+// （scheduler 包有意不引入 strings 依赖，见 errors.go 说明）。
+func trimUpstreamErrBody(s string) string {
+	isSpace := func(b byte) bool {
+		return b == ' ' || b == '\t' || b == '\n' || b == '\r'
+	}
+	for len(s) > 0 && isSpace(s[0]) {
+		s = s[1:]
+	}
+	for len(s) > 0 && isSpace(s[len(s)-1]) {
+		s = s[:len(s)-1]
+	}
+	const maxLen = 4096
+	if len(s) > maxLen {
+		s = s[:maxLen] + "...[truncated]"
+	}
+	return s
 }

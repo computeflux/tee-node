@@ -247,11 +247,14 @@ func (s *streamState) flushTools(w io.Writer) error {
 	if len(s.toolOrder) == 0 {
 		return nil
 	}
+	// QA-R3：name 与 id 齐备才算 pending。部分上游先下发 function.name、后下发
+	// tool_call id，若提前输出就只能合成 id，客户端会把合成 id 在下一轮回传，
+	// 被严格模型（如 deepseek-flash）拒绝。
 	// 只有存在尚未输出的 tool call 时才关闭当前 block；否则会把正在流式的
 	// text/thinking block 提前关掉，导致后续每个 delta 都新开一个 block。
 	hasPending := false
 	for _, idx := range s.toolOrder {
-		if st := s.toolCallStates[idx]; st != nil && !st.emitted && st.name != "" {
+		if st := s.toolCallStates[idx]; st != nil && !st.emitted && st.name != "" && st.id != "" {
 			hasPending = true
 			break
 		}
@@ -264,12 +267,8 @@ func (s *streamState) flushTools(w io.Writer) error {
 	}
 	for _, idx := range s.toolOrder {
 		st := s.toolCallStates[idx]
-		if st == nil || st.emitted || st.name == "" {
+		if st == nil || st.emitted || st.name == "" || st.id == "" {
 			continue
-		}
-		if st.id == "" {
-			// 上游未提供 id 时补一个稳定的合成 id，客户端需要在 tool_result 中回传。
-			st.id = fmt.Sprintf("toolu_%d", idx)
 		}
 		s.currentBlockIndex++
 		st.blockIdx = s.currentBlockIndex
@@ -314,6 +313,14 @@ func (s *streamState) flushTools(w io.Writer) error {
 func (s *streamState) finish(w io.Writer) error {
 	if !s.started {
 		return nil
+	}
+	// QA-R3：流结束而上游始终未提供 tool_call id 时，才在此兜底合成稳定 id
+	// （客户端需要在 tool_result 中回传）。流式过程中绝不提前合成，避免改写
+	// 迟到 id 的上游真实值。
+	for _, idx := range s.toolOrder {
+		if st := s.toolCallStates[idx]; st != nil && !st.emitted && st.name != "" && st.id == "" {
+			st.id = fmt.Sprintf("toolu_%d", idx)
+		}
 	}
 	if err := s.flushTools(w); err != nil {
 		return err

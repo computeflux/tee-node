@@ -210,10 +210,20 @@ func EmitProviderMetric(providerID uint64, success bool) {
 // ── JSON helpers ─────────────────────────────────────────
 
 func writeError(w http.ResponseWriter, code int, msg, typ string) {
+	writeErrorWithCode(w, code, msg, typ, "")
+}
+
+// writeErrorWithCode 写 OpenAI 风格错误 JSON；errorCode 非空时写入 error.code
+// （OpenAI 错误对象的标准字段），为空时保持原有两字段形态不变。
+func writeErrorWithCode(w http.ResponseWriter, code int, msg, typ, errorCode string) {
+	errObj := map[string]string{"message": msg, "type": typ}
+	if errorCode != "" {
+		errObj["code"] = errorCode
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(map[string]any{
-		"error": map[string]string{"message": msg, "type": typ},
+		"error": errObj,
 	})
 }
 
@@ -226,6 +236,26 @@ func writeProtocolError(w http.ResponseWriter, r *http.Request, code int, msg, t
 		return
 	}
 	writeError(w, code, msg, typ)
+}
+
+// writeProtocolErrorWithCode 按入口协议写错误响应，并携带专用错误码（QA-R3）。
+//   - OpenAI 入口：写入 error.code（OpenAI 错误对象的标准字段）；
+//   - Anthropic 入口：错误对象无 code 字段，为不破坏其固定结构，
+//     将 [code] 前缀拼入 message，保留机器可读信号。
+//
+// errorCode 为空时与 writeProtocolError 完全一致。
+func writeProtocolErrorWithCode(w http.ResponseWriter, r *http.Request, code int, msg, typ, errorCode string) {
+	if errorCode == "" {
+		writeProtocolError(w, r, code, msg, typ)
+		return
+	}
+	if protocol.IsAnthropic(protocol.FromContext(r)) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		w.Write(protocol.AnthropicErrorResponse("["+errorCode+"] "+msg, typ))
+		return
+	}
+	writeErrorWithCode(w, code, msg, typ, errorCode)
 }
 
 func readRequestBody(r *http.Request) ([]byte, error) {

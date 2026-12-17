@@ -212,6 +212,12 @@ flowchart TD
 | `ErrCanceled` | 400 | `invalid_request`(`request cancelled`) |
 | 其他(含纯网络错误的 `retries exhausted`) | **502** | `server_error` |
 
+> **QA-R3 起**:`SchedError.Status != 0` 分支的 message 不再泛化为 `client error`,
+> 而是透传上游真实错误体(scheduler `clientErrorMessage`);上游错误体为结构化 JSON 时
+> 提取其 message/code。上游 400/422 且请求含 tool workflow、上游未自带 code 时,附加专用
+> 错误码 `tool_call_id_rejected`(OpenAI 入口写 `error.code`,Anthropic 入口以
+> `[code]` 前缀拼入 message)。详见 [`tool-call-id-contract.md`](tool-call-id-contract.md)。
+
 ---
 
 ## 6. 日志速查表
