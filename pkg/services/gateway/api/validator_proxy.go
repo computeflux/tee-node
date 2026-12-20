@@ -42,6 +42,14 @@ func proxyRelayToValidator(w http.ResponseWriter, r *http.Request, body []byte, 
 	}
 
 	// 透传验证者响应：状态码 + 关键 header + body。
+	if status >= 400 {
+		bodyPreview := ""
+		if !stream && len(outBody) > 0 {
+			bodyPreview = truncateLogString(string(outBody), 1024)
+		}
+		GATEWAYLOG().Printf("[ERROR] [gateway] validator proxy error response | status=%d | method=%s | path=%s | remote=%s | req_id=%s | model=%s | body=%q",
+			status, r.Method, r.URL.Path, r.RemoteAddr, requestIDFrom(r), GetModelNameFromContext(r), bodyPreview)
+	}
 	for k, vals := range header {
 		if k == "Content-Type" || k == "Cache-Control" || k == "Connection" {
 			for _, v := range vals {

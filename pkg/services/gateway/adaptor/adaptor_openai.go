@@ -42,6 +42,7 @@ func (a *OpenAIAdaptor) Do(ctx context.Context, ep *scheduler.Endpoint, body []b
 		}
 		return nil, &scheduler.UpstreamError{Status: http.StatusInternalServerError, Message: err.Error()}
 	}
+	sendBody = normalizeReasoningEffortForEndpoint(sendBody, ep)
 	url := a.requestURL(ep.ModelUrls[gateway.OpenAI], upstreamPath)
 	return httpDo(ctx, ep, url, sendBody, func(req *http.Request) {
 		req.Header.Set("Authorization", "Bearer "+ep.KeyValue)
@@ -60,6 +61,7 @@ func (a *OpenAIAdaptor) Stream(ctx context.Context, ep *scheduler.Endpoint, body
 		}
 		return nil, &scheduler.UpstreamError{Status: http.StatusInternalServerError, Message: err.Error()}
 	}
+	sendBody = normalizeReasoningEffortForEndpoint(sendBody, ep)
 	url := a.requestURL(ep.ModelUrls[gateway.OpenAI], upstreamPath)
 	out := sendBody
 	if ep.NativeProtocol() == gateway.OpenAI {

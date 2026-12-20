@@ -52,27 +52,40 @@ func DistributeMiddleware(next http.Handler) http.Handler {
 		// Body is reset so downstream handler can re-read it.
 		bodyBytes, err := readRequestBody(r)
 		if err != nil || bodyBytes == nil {
+			GATEWAYLOG().Printf("[GATEWAY] read request body failed | method=%s | path=%s | remote=%s | req_id=%s | err=%v | body_nil=%t",
+				r.Method, r.URL.Path, r.RemoteAddr, requestIDFrom(r), err, bodyBytes == nil)
 			writeProtocolError(w, r, http.StatusBadRequest, "failed to read request body", "invalid_request")
 			return
 		}
 
 		// Parse model from JSON body first, fall back to query string.
 		var bodyMap map[string]any
+		var parseErr error
 		modelNameArg := r.URL.Query().Get("model")
 		if err := json.Unmarshal(bodyBytes, &bodyMap); err == nil {
 			if v := bodyMap["model"]; v != nil {
 				if s, ok := v.(string); ok {
 					modelNameArg = s
 				} else {
+					GATEWAYLOG().Printf("[GATEWAY] invalid model field type | method=%s | path=%s | remote=%s | req_id=%s | got_type=%T",
+						r.Method, r.URL.Path, r.RemoteAddr, requestIDFrom(r), v)
 					writeProtocolError(w, r, http.StatusBadRequest, "model must be a string", "invalid_request")
 					return
 				}
 			}
+		} else {
+			parseErr = err
 		}
 		if modelNameArg == "" {
+			if parseErr != nil {
+				GATEWAYLOG().Printf("[GATEWAY] request body JSON parse failed | method=%s | path=%s | remote=%s | req_id=%s | err=%v",
+					r.Method, r.URL.Path, r.RemoteAddr, requestIDFrom(r), parseErr)
+			}
 			writeProtocolError(w, r, http.StatusNotFound, "model is null", "not_found")
 			return
 		}
+		// 提前把模型名写进 context，后续错误日志可带上 model（也供下游使用）。
+		r = r.WithContext(context.WithValue(r.Context(), ctxModelName, modelNameArg))
 
 		// 去掉 "provider/" 前缀后重写 body 里的 model 字段,
 		// 使发往上游的 model 名是裸模型名(如 "MiniMax-M3"),而非 "openai/MiniMax-M3"。

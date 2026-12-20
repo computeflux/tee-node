@@ -100,9 +100,6 @@ func HandleRelay(w http.ResponseWriter, r *http.Request) {
 	bodyBytes := GetBodyFromContext(r)
 	token := GetTokenFromContext(r)
 
-	// 归一化 reasoning_effort：适配不同上游的枚举值差异。
-	bodyBytes = normalizeReasoningEffort(bodyBytes, modelNameArg)
-
 	var reqBody struct {
 		Stream bool `json:"stream"`
 	}
@@ -606,6 +603,8 @@ func HandleListModels(w http.ResponseWriter, r *http.Request) {
 
 	entries, err := idx.ListModels(r.Context(), indexer.GatewayModelSearchRequest{Offset: 0, Limit: 100000})
 	if err != nil {
+		GATEWAYLOG().Printf("[GATEWAY] list models failed | method=%s | path=%s | remote=%s | req_id=%s | err=%v",
+			r.Method, r.URL.Path, r.RemoteAddr, requestIDFrom(r), err)
 		writeProtocolError(w, r, http.StatusInternalServerError, "list models failed", "server_error")
 		return
 	}
@@ -625,48 +624,4 @@ func HandleListModels(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": models})
-}
-
-// normalizeReasoningEffort 归一化 reasoning_effort 字段，适配不同上游的枚举值差异。
-// 原因：Zed 编辑器发送 "none"/"minimal"，但部分上游（如 DeepSeek）不接受这些值，
-// 要求 "off"/"low"。此处做映射避免 400 错误。
-func normalizeReasoningEffort(body []byte, modelName string) []byte {
-	var m map[string]any
-	if err := json.Unmarshal(body, &m); err != nil {
-		return body
-	}
-	effort, ok := m["reasoning_effort"].(string)
-	if !ok || effort == "" {
-		return body
-	}
-
-	nameLower := strings.ToLower(modelName)
-	var mapping map[string]string
-
-	// DeepSeek: "none"→"off", "minimal"→"low"
-	if strings.Contains(nameLower, "deepseek") {
-		mapping = map[string]string{
-			"none":    "off",
-			"minimal": "low",
-		}
-	}
-	// 其他模型有类似问题时在这里加：
-	// else if strings.Contains(nameLower, "xxx") {
-	// 	mapping = map[string]string{...}
-	// }
-
-	if mapping == nil {
-		return body
-	}
-
-	newEffort, ok := mapping[effort]
-	if !ok {
-		return body
-	}
-	m["reasoning_effort"] = newEffort
-	out, err := json.Marshal(m)
-	if err != nil {
-		return body
-	}
-	return out
 }

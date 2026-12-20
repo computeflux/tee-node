@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
@@ -14,6 +15,9 @@ import (
 
 	"github.com/computeflux/tee-provider/pkg/services/gateway/api/protocol"
 )
+
+// ctxRequestID 保存 RequestIDMiddleware 生成的请求 ID，供错误日志关联。
+const ctxRequestID contextKey = "gateway_request_id"
 
 // ── Panic Recovery ───────────────────────────────────────
 
@@ -40,6 +44,7 @@ func RequestIDMiddleware(next http.Handler) http.Handler {
 			id = fmt.Sprintf("%d-%x", time.Now().UnixNano(), b)
 		}
 		w.Header().Set("X-Request-Id", id)
+		r = r.WithContext(context.WithValue(r.Context(), ctxRequestID, id))
 		next.ServeHTTP(w, r)
 	})
 }
@@ -89,7 +94,9 @@ func GzipDecodeMiddleware(next http.Handler) http.Handler {
 		if r.Header.Get("Content-Encoding") == "gzip" {
 			gr, err := gzip.NewReader(r.Body)
 			if err != nil {
-				http.Error(w, "invalid gzip body", http.StatusBadRequest)
+				GATEWAYLOG().Printf("[GATEWAY] gzip decode failed | method=%s | path=%s | remote=%s | req_id=%s | err=%v",
+					r.Method, r.URL.Path, r.RemoteAddr, requestIDFrom(r), err)
+				writeProtocolError(w, r, http.StatusBadRequest, "invalid gzip body", "invalid_request")
 				return
 			}
 			defer gr.Close()
@@ -229,13 +236,7 @@ func writeErrorWithCode(w http.ResponseWriter, code int, msg, typ, errorCode str
 
 // writeProtocolError 根据入口协议返回对应格式的错误响应。
 func writeProtocolError(w http.ResponseWriter, r *http.Request, code int, msg, typ string) {
-	if protocol.IsAnthropic(protocol.FromContext(r)) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(code)
-		w.Write(protocol.AnthropicErrorResponse(msg, typ))
-		return
-	}
-	writeError(w, code, msg, typ)
+	writeProtocolErrorWithCode(w, r, code, msg, typ, "")
 }
 
 // writeProtocolErrorWithCode 按入口协议写错误响应，并携带专用错误码（QA-R3）。
@@ -245,17 +246,62 @@ func writeProtocolError(w http.ResponseWriter, r *http.Request, code int, msg, t
 //
 // errorCode 为空时与 writeProtocolError 完全一致。
 func writeProtocolErrorWithCode(w http.ResponseWriter, r *http.Request, code int, msg, typ, errorCode string) {
-	if errorCode == "" {
-		writeProtocolError(w, r, code, msg, typ)
-		return
-	}
+	logGatewayError(w, r, code, msg, typ, errorCode)
 	if protocol.IsAnthropic(protocol.FromContext(r)) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(code)
-		w.Write(protocol.AnthropicErrorResponse("["+errorCode+"] "+msg, typ))
+		outMsg := msg
+		if errorCode != "" {
+			outMsg = "[" + errorCode + "] " + msg
+		}
+		w.Write(protocol.AnthropicErrorResponse(outMsg, typ))
 		return
 	}
 	writeErrorWithCode(w, code, msg, typ, errorCode)
+}
+
+// requestIDFrom 返回 RequestIDMiddleware 写入的请求 ID（上下文优先，其次请求头）。
+func requestIDFrom(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if id, ok := r.Context().Value(ctxRequestID).(string); ok && id != "" {
+		return id
+	}
+	return r.Header.Get("X-Request-Id")
+}
+
+// logGatewayError 记录所有错误响应的详细信息。
+// 注意：只记录错误元信息与消息，不记录请求体/Authorization，避免泄露密钥与 prompt。
+func logGatewayError(w http.ResponseWriter, r *http.Request, code int, msg, typ, errorCode string) {
+	if GATEWAYLOG() == nil {
+		return
+	}
+	reqID := ""
+	if w != nil {
+		reqID = w.Header().Get("X-Request-Id")
+	}
+	if reqID == "" {
+		reqID = requestIDFrom(r)
+	}
+	method, path, remote, model, protoName := "", "", "", "", ""
+	if r != nil {
+		method = r.Method
+		path = r.URL.Path
+		remote = r.RemoteAddr
+		model = GetModelNameFromContext(r)
+		protoName = string(protocol.FromContext(r))
+	}
+	GATEWAYLOG().Printf("[ERROR] [gateway] error response | status=%d | type=%s | code=%s | msg=%q | method=%s | path=%s | remote=%s | req_id=%s | model=%s | proto=%s",
+		code, typ, errorCode, truncateLogString(msg, 2048), method, path, remote, reqID, model, protoName)
+}
+
+// truncateLogString 截断过长的错误消息，避免异常响应撑爆单行日志。
+func truncateLogString(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	return s[:limit] + fmt.Sprintf("...[truncated %d bytes]", len(s))
 }
 
 func readRequestBody(r *http.Request) ([]byte, error) {

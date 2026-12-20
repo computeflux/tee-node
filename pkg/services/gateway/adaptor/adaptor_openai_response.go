@@ -43,6 +43,7 @@ func (a *OpenAIResponsesApiAdaptor) Do(ctx context.Context, ep *scheduler.Endpoi
 		}
 		return nil, &scheduler.UpstreamError{Status: http.StatusInternalServerError, Message: err.Error()}
 	}
+	sendBody = normalizeReasoningEffortForEndpoint(sendBody, ep)
 	if upstreamPath == "" {
 		upstreamPath = "/v1/responses"
 	}
@@ -64,6 +65,7 @@ func (a *OpenAIResponsesApiAdaptor) Stream(ctx context.Context, ep *scheduler.En
 		}
 		return nil, &scheduler.UpstreamError{Status: http.StatusInternalServerError, Message: err.Error()}
 	}
+	sendBody = normalizeReasoningEffortForEndpoint(sendBody, ep)
 	if upstreamPath == "" {
 		upstreamPath = "/v1/responses"
 	}
