@@ -139,9 +139,13 @@ func StartServerWithResolver(ctx context.Context, s *teechain.TeeChain, port int
 	util.LogWithBlue("API", "  /logs   -> 日志查询 (monitor, 需 LOG_API_TOKEN)")
 
 	server := &http.Server{
-		Addr:        ":" + fmt.Sprint(port),
-		Handler:     router,
-		ReadTimeout: 60 * time.Second,
+		Addr:    ":" + fmt.Sprint(port),
+		Handler: router,
+		// 读取请求体：大上下文/编辑器压缩请求经代理上传可能超过 60s，原 60s ReadTimeout
+		// 会在读取中途 i/o timeout（400 failed to read request body）。放宽到 10min 与
+		// WriteTimeout 对齐；请求头单独限制 30s 防慢连接（slowloris）。
+		ReadTimeout:       10 * time.Minute,
+		ReadHeaderTimeout: 30 * time.Second,
 		// 本地模型推理 + 长 prompt/long output 的非流式响应可能超过 5min；
 		// 调到 10min 给 doHTTPClient.Timeout(300s) 留有安全裕量，避免两边几乎同时到期。
 		// 流式响应不走这个：HandleRelay 在写首字节前用 http.ResponseController
