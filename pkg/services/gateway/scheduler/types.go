@@ -72,7 +72,8 @@ type Endpoint struct {
 	//   - 记录用量计费(recordUsageAsync 需要 ModelID + ContractProviderID)
 	ModelID            uint64            `json:"model_id,omitempty"`             // 合约 model id(计费 key)
 	ContractProviderID uint64            `json:"contract_provider_id,omitempty"` // 合约 provider id
-	ModelName          string            `json:"model_name,omitempty"`           // 上游真实 model name
+	ContractModelName  string            `json:"contract_model_name,omitempty"`  // 合约模型名(Name)，本地隧道按它匹配客户端注册
+	ModelName          string            `json:"model_name,omitempty"`           // 上游真实 model name(UpstreamName 优先)，写入发往上游的 body
 	ModelUrls          map[uint16]string `json:"provider_type,omitempty"`        // 合约 ProviderType(选 client / 转换用)
 
 	// Route identity for route-based settlement.

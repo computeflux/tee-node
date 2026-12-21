@@ -101,10 +101,10 @@ func forwardOnce(ctx context.Context, pool *Pool, routeKey string, reqFrame Requ
 	atomic.AddInt32(&entry.InFlight, 1)
 	defer atomic.AddInt32(&entry.InFlight, -1)
 
-	// 在已有 session 上打开新 stream
-	stream, err := entry.Session.OpenStream(ctx)
+	// 优先直连 QUIC，不可用时回退 relay yamux。
+	stream, err := entry.OpenStream(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("open yamux stream: %w", err)
+		return nil, fmt.Errorf("open tunnel stream: %w", err)
 	}
 
 	// 发送请求帧

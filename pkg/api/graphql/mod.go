@@ -125,9 +125,22 @@ func StartServerWithResolver(ctx context.Context, s *teechain.TeeChain, port int
 	gateway.RegisterGatewayRoutes(router)
 
 	// Local AI tunnel TCP endpoint (本地模型反向隧道，Yamux)
-	if err := localtunnel.StartGlobalServer(":19000", func(modelID, apiKey string) (uint64, bool) {
-		return gateway.FindProviderByModelAPIKey(modelID, apiKey)
-	}); err != nil {
+	ltCfg := localtunnel.ServerConfig{
+		Addr:           ":19000",
+		WarmupDuration: 10 * time.Second,
+		ValidateKey: func(modelID, apiKey string) (uint64, bool) {
+			return gateway.FindProviderByModelAPIKey(modelID, apiKey)
+		},
+	}
+	if stun := util.GetEnv("LOCAL_TUNNEL_P2P_STUN", ""); stun != "" {
+		ltCfg.P2P = &localtunnel.P2PConfig{
+			StunServer:     stun,
+			PunchTimeout:   3 * time.Second,
+			ConnectTimeout: 10 * time.Second,
+		}
+		util.LogWithBlue("API", "  local-tunnel P2P enabled, STUN:", stun)
+	}
+	if err := localtunnel.StartGlobalServerWithConfig(ltCfg); err != nil {
 		fmt.Printf("[LOCAL-TUNNEL] failed to start: %v\n", err)
 		os.Exit(1)
 	}

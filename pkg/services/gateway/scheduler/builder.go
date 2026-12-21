@@ -52,6 +52,9 @@ func BuildEndpointsFromModelInfo(modelID uint64, model *cgateway.ModelInfoV2, pr
 
 	// 本地模型(个人算力)走反向隧道,不需要 APIKey,单端点即可。
 	if model.ModelType == cgateway.EdgeRoute {
+		// 本地模型没有上游直连 URL（合约 URIS 通常为空）；显式写入 EdgeProviderType
+		// 哨兵，调度器才会选 `personal`（LocalAdaptor）客户端。否则 NativeProtocol()
+		// 为 0 → ClientTypeName(0)="provider-0" → no client for protocol provider-0。
 		return []*Endpoint{{
 			Provider:           ProviderID(providerName),
 			KeyID:              fmt.Sprintf("local-model-%d", modelID),
@@ -62,8 +65,9 @@ func BuildEndpointsFromModelInfo(modelID uint64, model *cgateway.ModelInfoV2, pr
 			Concurrency:        int(model.MaxConcurrency),
 			ModelID:            modelID,
 			ContractProviderID: model.ProviderID,
+			ContractModelName:  model.Name,
 			ModelName:          upstreamModelName(model),
-			ModelUrls:          urls,
+			ModelUrls:          map[uint16]string{EdgeProviderType: ""},
 		}}
 	}
 
@@ -79,6 +83,7 @@ func BuildEndpointsFromModelInfo(modelID uint64, model *cgateway.ModelInfoV2, pr
 			Concurrency:        int(model.MaxConcurrency),
 			ModelID:            modelID,
 			ContractProviderID: model.ProviderID,
+			ContractModelName:  model.Name,
 			ModelName:          upstreamModelName(model),
 			ModelUrls:          urls,
 		})

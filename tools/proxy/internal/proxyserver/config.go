@@ -3,6 +3,8 @@ package proxyserver
 import (
 	"errors"
 	"fmt"
+	"net"
+	"strconv"
 
 	"github.com/computeflux/nodeproxy/internal/geo"
 )
@@ -44,6 +46,22 @@ type BusinessTLSConfig struct {
 	Key  string `yaml:"key"`
 }
 
+// PortForwardConfig 公网端口转发配置：
+//   - protocol=tcp：监听公网 TCP，经既有 mTLS/yamux agent 隧道盲转到指定
+//     节点的本机地址 local（node 必须在 nodes[] 中）。用于 token-client ↔
+//     tee-node local_tunnel（:19000）。
+//   - protocol=udp + mode=stun：proxy-server 直接作为 STUN-lite 反射服务
+//     （返回观察到的客户端源地址，:19001/udp 打洞用）。不转发到节点：
+//     经隧道转发后节点只能看到 VPS/agent 地址，无法用于 NAT 穿透。
+type PortForwardConfig struct {
+	Name     string `yaml:"name"`
+	Listen   string `yaml:"listen"`
+	Protocol string `yaml:"protocol"` // tcp | udp
+	Mode     string `yaml:"mode"`     // udp 专用: stun
+	Node     string `yaml:"node"`     // tcp 转发目标节点 id
+	Local    string `yaml:"local"`    // tcp 转发的节点本机目标 host:port
+}
+
 // TimeoutsConfig 各超时（字符串 duration，空值走默认）。
 type TimeoutsConfig struct {
 	RegisterTimeout   string `yaml:"register_timeout"`
@@ -54,16 +72,17 @@ type TimeoutsConfig struct {
 
 // Config 对应 server.yaml。
 type Config struct {
-	Listen       string            `yaml:"listen"`
-	TunnelListen string            `yaml:"tunnel_listen"`
-	PublicAddr   string            `yaml:"public_addr"`
-	GeoIP        geo.Config        `yaml:"geoip"`
-	Policy       PolicyConfig      `yaml:"policy"`
-	Limits       LimitsConfig      `yaml:"limits"`
-	Nodes        []NodeConfig      `yaml:"nodes"`
-	TLS          TLSConfig         `yaml:"tls"`
-	BusinessTLS  BusinessTLSConfig `yaml:"business_tls"`
-	Timeouts     TimeoutsConfig    `yaml:"timeouts"`
+	Listen       string              `yaml:"listen"`
+	TunnelListen string              `yaml:"tunnel_listen"`
+	PublicAddr   string              `yaml:"public_addr"`
+	GeoIP        geo.Config          `yaml:"geoip"`
+	Policy       PolicyConfig        `yaml:"policy"`
+	Limits       LimitsConfig        `yaml:"limits"`
+	Nodes        []NodeConfig        `yaml:"nodes"`
+	PortForwards []PortForwardConfig `yaml:"port_forwards"`
+	TLS          TLSConfig           `yaml:"tls"`
+	BusinessTLS  BusinessTLSConfig   `yaml:"business_tls"`
+	Timeouts     TimeoutsConfig      `yaml:"timeouts"`
 }
 
 // Resolve 应用默认值并校验；就地修改 cfg。
@@ -90,6 +109,50 @@ func (c *Config) Resolve() error {
 		}
 		seen[n.ID] = true
 	}
+	forwardNames := make(map[string]bool, len(c.PortForwards))
+	for i := range c.PortForwards {
+		pf := &c.PortForwards[i]
+		if pf.Protocol == "" {
+			pf.Protocol = "tcp"
+		}
+		if pf.Name == "" {
+			pf.Name = pf.Listen
+		}
+		if pf.Name == "" {
+			return fmt.Errorf("port_forwards[%d]: listen is required", i)
+		}
+		if forwardNames[pf.Name] {
+			return fmt.Errorf("duplicate port forward name %q", pf.Name)
+		}
+		forwardNames[pf.Name] = true
+		if err := validateListenAddr(pf.Listen); err != nil {
+			return fmt.Errorf("port_forwards[%q]: listen %q: %w", pf.Name, pf.Listen, err)
+		}
+		switch pf.Protocol {
+		case "tcp":
+			if pf.Mode != "" {
+				return fmt.Errorf("port_forwards[%q]: mode is only valid for udp", pf.Name)
+			}
+			if pf.Node == "" {
+				return fmt.Errorf("port_forwards[%q]: node is required for tcp forward", pf.Name)
+			}
+			if !seen[pf.Node] {
+				return fmt.Errorf("port_forwards[%q]: unknown node %q", pf.Name, pf.Node)
+			}
+			if err := validateTargetAddr(pf.Local); err != nil {
+				return fmt.Errorf("port_forwards[%q]: local %q: %w", pf.Name, pf.Local, err)
+			}
+		case "udp":
+			if pf.Mode != "stun" {
+				return fmt.Errorf("port_forwards[%q]: udp forward only supports mode=stun, got %q", pf.Name, pf.Mode)
+			}
+			if pf.Node != "" || pf.Local != "" {
+				return fmt.Errorf("port_forwards[%q]: mode=stun does not use node/local", pf.Name)
+			}
+		default:
+			return fmt.Errorf("port_forwards[%q]: protocol must be tcp|udp, got %q", pf.Name, pf.Protocol)
+		}
+	}
 	if c.Policy.Fallback == "" {
 		c.Policy.Fallback = "cross"
 	}
@@ -109,6 +172,40 @@ func (c *Config) Resolve() error {
 	}
 	if (c.BusinessTLS.Cert == "") != (c.BusinessTLS.Key == "") {
 		return errors.New("business_tls.cert and business_tls.key must be set together")
+	}
+	return nil
+}
+
+func validateListenAddr(addr string) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	_ = host // listen 允许 ":19000" / "0.0.0.0:19000"
+	if port == "" {
+		return errors.New("port is required")
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 0 || n > 65535 {
+		return fmt.Errorf("invalid port %q", port)
+	}
+	return nil
+}
+
+func validateTargetAddr(addr string) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	if host == "" {
+		return errors.New("host is required")
+	}
+	if port == "" {
+		return errors.New("port is required")
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return fmt.Errorf("invalid port %q", port)
 	}
 	return nil
 }

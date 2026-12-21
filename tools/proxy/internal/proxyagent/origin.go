@@ -3,13 +3,17 @@ package proxyagent
 import (
 	"context"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"strconv"
 	"sync"
 	"time"
 
+	"github.com/computeflux/nodeproxy/internal/pipe"
 	"github.com/computeflux/nodeproxy/internal/protocol"
 	"github.com/libp2p/go-yamux/v5"
 )
@@ -55,16 +59,23 @@ func (streamAddr) String() string  { return "yamux-stream" }
 
 // feedStream 读取元数据帧（真实客户端地址 + connID，与 server 侧审计日志
 // 对账），然后把 stream 喂入 listener 交给 http.Server 服务。
+// 若元数据帧带 Target（raw TCP 端口转发，如 19000），则不经 HTTP，
+// 直接拨节点本机目标做双向盲管道。
 // 移交后 stream 归 http.Server 所有（session 结束时随 yamux 一起关闭）。
-func feedStream(ctx context.Context, st *yamux.Stream, l *streamListener, logger *slog.Logger) {
+func feedStream(ctx context.Context, st *yamux.Stream, l *streamListener, cfg Config, logger *slog.Logger) {
 	mf, _, err := protocol.ReadMetaFrame(st)
 	if err != nil {
 		logger.Warn("bad meta frame", "err", err)
 		st.Close()
 		return
 	}
+	hexID := hex.EncodeToString(mf.ConnID[:])
+	if mf.Target != "" {
+		handleForwardStream(ctx, st, mf, hexID, cfg, logger)
+		return
+	}
 	logger.Info("conn_open",
-		"conn", hex.EncodeToString(mf.ConnID[:]),
+		"conn", hexID,
 		"client_ip", mf.SrcIP.String(),
 		"client_port", mf.SrcPort,
 	)
@@ -75,6 +86,74 @@ func feedStream(ctx context.Context, st *yamux.Stream, l *streamListener, logger
 	case <-ctx.Done():
 		st.Close()
 	}
+}
+
+// handleForwardStream 处理 raw TCP 端口转发流：校验目标 → 拨本机目标 →
+// 双向盲管道。目标默认只允许回环，其他需在 NP_FORWARD_TARGETS 白名单中。
+func handleForwardStream(ctx context.Context, st *yamux.Stream, mf *protocol.MetaFrame, hexID string, cfg Config, logger *slog.Logger) {
+	defer st.Close()
+
+	if err := validateForwardTarget(mf.Target, cfg.AllowedForwardTargets); err != nil {
+		logger.Warn("forward target rejected", "conn", hexID, "target", mf.Target, "err", err)
+		return
+	}
+
+	local, err := net.DialTimeout("tcp", mf.Target, 5*time.Second)
+	if err != nil {
+		logger.Error("forward dial failed",
+			"conn", hexID, "client_ip", mf.SrcIP.String(), "target", mf.Target, "err", err)
+		return
+	}
+	defer local.Close()
+	if tcp, ok := local.(*net.TCPConn); ok {
+		_ = tcp.SetNoDelay(true)
+	}
+
+	logger.Info("conn_open",
+		"conn", hexID,
+		"client_ip", mf.SrcIP.String(),
+		"client_port", mf.SrcPort,
+		"target", mf.Target,
+		"mode", "port_forward",
+	)
+	start := time.Now()
+	res := pipe.Bidir(ctx, local, st, cfg.IdleTimeout)
+	logger.Info("conn_close",
+		"conn", hexID,
+		"target", mf.Target,
+		"to_client_bytes", res.A2B, // 节点 → 客户端（local → stream）
+		"from_client_bytes", res.B2A, // 客户端 → 节点（stream → local）
+		"dur_ms", time.Since(start).Milliseconds(),
+		"idle", res.Idle,
+		"err", errString(res.Err),
+	)
+}
+
+// validateForwardTarget 只允许回环地址或显式白名单目标（防 server 侧
+// 被利用做内网 SSRF）。
+func validateForwardTarget(target string, allow []string) error {
+	host, port, err := net.SplitHostPort(target)
+	if err != nil {
+		return fmt.Errorf("bad target %q: %w", target, err)
+	}
+	if port == "" {
+		return errors.New("missing port")
+	}
+	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+		return fmt.Errorf("bad port %q", port)
+	}
+	if host == "localhost" {
+		return nil
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return nil
+	}
+	for _, a := range allow {
+		if a == target {
+			return nil
+		}
+	}
+	return fmt.Errorf("target %q not allowed (loopback or NP_FORWARD_TARGETS)", target)
 }
 
 // newOriginProxy 构建回源 ReverseProxy：经连接池（keep-alive 复用回环 TCP

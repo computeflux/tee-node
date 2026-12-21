@@ -1,6 +1,7 @@
 package localtunnel
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -13,6 +14,27 @@ import (
 // 返回 (0, true) 表示验证通过但无法识别 Provider（旧版兼容）。
 type ValidateAPIKeyFunc func(modelID, apiKey string) (providerID uint64, ok bool)
 
+// Session 抽象隧道会话：relay 是 yamux over TCP，direct 是打洞后的 QUIC。
+type Session interface {
+	OpenStream(ctx context.Context) (Stream, error)
+	IsClosed() bool
+	CloseChan() <-chan struct{}
+	Close() error
+}
+
+// yamuxSession 把 *yamux.Session 适配为 Session。
+type yamuxSession struct{ *yamux.Session }
+
+func (s yamuxSession) OpenStream(ctx context.Context) (Stream, error) {
+	st, err := s.Session.OpenStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return st, nil
+}
+
+func (s yamuxSession) CloseChan() <-chan struct{} { return s.Session.CloseChan() }
+
 // PoolMetrics 连接池指标
 type PoolMetrics struct {
 	TotalConnections   int64 // 累计接入连接数
@@ -24,8 +46,9 @@ type PoolMetrics struct {
 
 // PoolEntry 表示一个本地客户端会话
 type PoolEntry struct {
-	Session     *yamux.Session
-	ProviderID  uint64 // 供应商 ID（0 表示旧版未指定）
+	Session     Session // relay 会话（预热/可用性判定以此为准）
+	direct      Session // 可选 P2P 直连（存在且存活时优先使用）
+	ProviderID  uint64  // 供应商 ID（0 表示旧版未指定）
 	ModelID     string
 	APIKey      string
 	BaseURL     string
@@ -34,6 +57,56 @@ type PoolEntry struct {
 	Available   bool // 10s 预热完成后设为 true
 	InFlight    int32
 	mu          sync.RWMutex
+}
+
+// SetDirect 设置 P2P 直连会话（替换旧直连）。
+func (e *PoolEntry) SetDirect(s Session) {
+	e.mu.Lock()
+	old := e.direct
+	e.direct = s
+	e.mu.Unlock()
+	if old != nil && old != s {
+		_ = old.Close()
+	}
+}
+
+// ClearDirect 清除指定的 P2P 直连会话。
+func (e *PoolEntry) ClearDirect(s Session) {
+	e.mu.Lock()
+	if e.direct == s {
+		e.direct = nil
+	}
+	e.mu.Unlock()
+}
+
+func (e *PoolEntry) getDirect() Session {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.direct
+}
+
+// OpenStream 优先走直连 QUIC，失败或不可用时回退 relay yamux。
+func (e *PoolEntry) OpenStream(ctx context.Context) (Stream, error) {
+	e.mu.RLock()
+	direct := e.direct
+	relay := e.Session
+	e.mu.RUnlock()
+	if direct != nil && !direct.IsClosed() {
+		if st, err := direct.OpenStream(ctx); err == nil {
+			return st, nil
+		}
+	}
+	return relay.OpenStream(ctx)
+}
+
+// Close 关闭 entry 的 relay 与直连会话。
+func (e *PoolEntry) Close() {
+	if d := e.getDirect(); d != nil {
+		_ = d.Close()
+	}
+	if e.Session != nil {
+		_ = e.Session.Close()
+	}
 }
 
 // Pool 按 routeKey(providerID, modelID) 管理本地客户端 yamux session
@@ -286,7 +359,7 @@ func (p *Pool) Close() {
 	p.mu.Unlock()
 
 	for _, e := range all {
-		e.Session.Close()
+		e.Close()
 	}
 }
 

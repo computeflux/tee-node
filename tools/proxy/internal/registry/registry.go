@@ -115,6 +115,13 @@ func (r *Registry) Heartbeat(id string, probeOK bool) {
 	n.lastHB.Store(time.Now().UnixNano())
 }
 
+// Get 按 ID 返回节点当前运行态（无则返回 nil）。
+func (r *Registry) Get(id string) *NodeState {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.nodes[id]
+}
+
 // Nodes 返回节点快照（按 ID 排序，供看门狗/指标用）。
 func (r *Registry) Nodes() []*NodeState {
 	r.mu.RLock()

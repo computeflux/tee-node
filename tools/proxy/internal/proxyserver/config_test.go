@@ -112,11 +112,54 @@ func TestConfigResolveValidation(t *testing.T) {
 		"business tls key only": func(c *proxyserver.Config) {
 			c.BusinessTLS.Key = "/tmp/x.key"
 		},
+		"forward missing listen": func(c *proxyserver.Config) {
+			c.PortForwards = []proxyserver.PortForwardConfig{{
+				Name: "f", Protocol: "tcp", Node: "node-a", Local: "127.0.0.1:19000",
+			}}
+		},
+		"forward unknown node": func(c *proxyserver.Config) {
+			c.PortForwards = []proxyserver.PortForwardConfig{{
+				Name: "f", Listen: ":19000", Protocol: "tcp", Node: "nope", Local: "127.0.0.1:19000",
+			}}
+		},
+		"forward missing local": func(c *proxyserver.Config) {
+			c.PortForwards = []proxyserver.PortForwardConfig{{
+				Name: "f", Listen: ":19000", Protocol: "tcp", Node: "node-a",
+			}}
+		},
+		"forward bad protocol": func(c *proxyserver.Config) {
+			c.PortForwards = []proxyserver.PortForwardConfig{{
+				Name: "f", Listen: ":19000", Protocol: "sctp",
+			}}
+		},
+		"forward udp bad mode": func(c *proxyserver.Config) {
+			c.PortForwards = []proxyserver.PortForwardConfig{{
+				Name: "s", Listen: ":19001", Protocol: "udp", Mode: "forward",
+			}}
+		},
+		"forward duplicate name": func(c *proxyserver.Config) {
+			c.PortForwards = []proxyserver.PortForwardConfig{
+				{Name: "dup", Listen: ":19000", Protocol: "tcp", Node: "node-a", Local: "127.0.0.1:19000"},
+				{Name: "dup", Listen: ":19001", Protocol: "udp", Mode: "stun"},
+			}
+		},
 	}
 	for name, f := range cases {
 		c := mut(f)
 		require.Error(t, c.Resolve(), "case %q should fail", name)
 	}
+}
+
+// TestConfigResolvePortForwards 验证 19000/tcp 与 19001/udp(stun) 配置合法。
+func TestConfigResolvePortForwards(t *testing.T) {
+	dir := t.TempDir()
+	certs := testutil.WriteCerts(t, dir, []string{"IP:127.0.0.1"}, []string{"node-a"})
+	cfg := testServerConfig(certs)
+	cfg.PortForwards = []proxyserver.PortForwardConfig{
+		{Name: "local-tunnel", Listen: ":19000", Protocol: "tcp", Node: "node-a", Local: "127.0.0.1:19000"},
+		{Name: "stun", Listen: ":19001", Protocol: "udp", Mode: "stun"},
+	}
+	require.NoError(t, cfg.Resolve())
 }
 
 // TestNewRejectsBadPublicAddrPort 验证 public_addr 端口非法时的报错质量

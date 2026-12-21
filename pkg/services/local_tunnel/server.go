@@ -18,6 +18,7 @@ type ServerConfig struct {
 	WarmupDuration time.Duration      // 预热时间
 	ValidateKey    ValidateAPIKeyFunc // API Key 验证回调
 	TLSConfig      *tls.Config        // 可选 TLS 配置（nil 则为明文 TCP）
+	P2P            *P2PConfig         // 可选 P2P 直连配置（nil = 禁用）
 }
 
 // Server 本地隧道服务端
@@ -29,12 +30,15 @@ type Server struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	mu       sync.Mutex
+
+	p2pCert        tls.Certificate
+	p2pFingerprint []byte
 }
 
 // NewServer 创建服务器
 func NewServer(cfg ServerConfig) *Server {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Server{
+	s := &Server{
 		config: cfg,
 		pool: NewPool(
 			WithWarmupDuration(cfg.WarmupDuration),
@@ -43,6 +47,16 @@ func NewServer(cfg ServerConfig) *Server {
 		ctx:    ctx,
 		cancel: cancel,
 	}
+	if cfg.P2P != nil && cfg.P2P.StunServer != "" {
+		cert, fp, err := generateSelfSignedCert()
+		if err != nil {
+			fmt.Printf("[LOCAL-TUNNEL] p2p cert generation failed, p2p disabled: %v\n", err)
+		} else {
+			s.p2pCert = cert
+			s.p2pFingerprint = fp
+		}
+	}
+	return s
 }
 
 // Start 启动监听
@@ -115,10 +129,13 @@ func (s *Server) handleClientConn(conn net.Conn) {
 		return
 	}
 
-	// 3. 创建 yamux server session（成功后 yamux 接管 conn 生命周期）
+	// 创建 yamux server session（成功后 yamux 接管 conn 生命周期）
 	config := yamux.DefaultConfig()
-	config.KeepAliveInterval = 10 * time.Second
-	config.ConnectionWriteTimeout = 5 * time.Second
+	// 连接经 VPS + proxy-agent 转发，链路存在跨网抖动/大流拥塞；
+	// 5s 的 keepalive 超时会把健康连接误判为死连接（i/o deadline reached）。
+	// 放宽到 15s 间隔 / 30s 写与 Pong 超时。
+	config.KeepAliveInterval = 15 * time.Second
+	config.ConnectionWriteTimeout = 30 * time.Second
 	config.MaxStreamWindowSize = 1024 * 1024 // 1MB window for high throughput
 	config.AcceptBacklog = 256               // 允许 256 个 pending stream
 
@@ -137,11 +154,14 @@ func (s *Server) handleClientConn(conn net.Conn) {
 		return
 	}
 
+	clientSession := yamuxSession{session}
+	p2p := newP2PClientState(s.ctx)
+
 	entries := make([]*PoolEntry, 0, len(models))
 	var entriesMu sync.Mutex
 	for _, modelID := range models {
 		entry := &PoolEntry{
-			Session:     session,
+			Session:     clientSession,
 			ProviderID:  handshake.ProviderID,
 			ModelID:     modelID,
 			APIKey:      handshake.APIKey,
@@ -161,7 +181,7 @@ func (s *Server) handleClientConn(conn net.Conn) {
 	ctrlWg.Add(1)
 	go func() {
 		defer ctrlWg.Done()
-		s.handleControlStreams(session, handshake, remoteAddr, &entries, &entriesMu)
+		s.handleControlStreams(session, handshake, remoteAddr, &entries, &entriesMu, p2p)
 	}()
 
 	// 5. 监听 session 关闭事件
@@ -171,12 +191,14 @@ func (s *Server) handleClientConn(conn net.Conn) {
 		session.Close()
 	}
 
-	// 等待控制流 goroutine 退出后再清理
+	// 关闭 P2P 直连并等待控制流 goroutine 退出后再清理
+	p2p.close()
 	ctrlWg.Wait()
 
 	entriesMu.Lock()
 	for _, e := range entries {
 		s.pool.Remove(e)
+		e.ClearDirect(e.getDirect())
 	}
 	entriesMu.Unlock()
 	fmt.Printf("[LOCAL-TUNNEL] client disconnected from=%s provider=%d models=%v\n", remoteAddr, handshake.ProviderID, models)
@@ -209,17 +231,17 @@ func (s *Server) Pool() *Pool {
 }
 
 // handleControlStreams 接受并处理本地客户端发起的控制流
-func (s *Server) handleControlStreams(session *yamux.Session, handshake *Handshake, remoteAddr string, entries *[]*PoolEntry, entriesMu *sync.Mutex) {
+func (s *Server) handleControlStreams(session *yamux.Session, handshake *Handshake, remoteAddr string, entries *[]*PoolEntry, entriesMu *sync.Mutex, p2p *p2pClientState) {
 	for {
 		stream, err := session.AcceptStream()
 		if err != nil {
 			return
 		}
-		go s.handleControlStream(stream, session, handshake, remoteAddr, entries, entriesMu)
+		go s.handleControlStream(stream, session, handshake, remoteAddr, entries, entriesMu, p2p)
 	}
 }
 
-func (s *Server) handleControlStream(stream net.Conn, session *yamux.Session, handshake *Handshake, remoteAddr string, entries *[]*PoolEntry, entriesMu *sync.Mutex) {
+func (s *Server) handleControlStream(stream net.Conn, session *yamux.Session, handshake *Handshake, remoteAddr string, entries *[]*PoolEntry, entriesMu *sync.Mutex, p2p *p2pClientState) {
 	defer stream.Close()
 
 	ft, payload, err := ReadTypedFrame(stream)
@@ -234,7 +256,7 @@ func (s *Server) handleControlStream(stream net.Conn, session *yamux.Session, ha
 			sendControlError(stream, "invalid register frame")
 			return
 		}
-		if err := s.registerModel(session, handshake, remoteAddr, ctrl.ModelID, ctrl.BaseURL, entries, entriesMu); err != nil {
+		if err := s.registerModel(yamuxSession{session}, handshake, remoteAddr, ctrl.ModelID, ctrl.BaseURL, entries, entriesMu, p2p); err != nil {
 			sendControlError(stream, err.Error())
 			return
 		}
@@ -252,12 +274,23 @@ func (s *Server) handleControlStream(stream net.Conn, session *yamux.Session, ha
 		}
 		sendControlSuccess(stream)
 
+	case FrameTypeP2POffer:
+		var offer P2POfferFrame
+		if err := json.Unmarshal(payload, &offer); err != nil {
+			sendControlError(stream, "invalid p2p offer frame")
+			return
+		}
+		if err := s.handleP2POffer(stream, handshake, remoteAddr, entries, entriesMu, p2p, &offer); err != nil {
+			sendControlError(stream, err.Error())
+			return
+		}
+
 	default:
 		sendControlError(stream, "unknown control frame")
 	}
 }
 
-func (s *Server) registerModel(session *yamux.Session, handshake *Handshake, remoteAddr, modelID, baseURL string, entries *[]*PoolEntry, entriesMu *sync.Mutex) error {
+func (s *Server) registerModel(session Session, handshake *Handshake, remoteAddr, modelID, baseURL string, entries *[]*PoolEntry, entriesMu *sync.Mutex, p2p *p2pClientState) error {
 	if modelID == "" {
 		return fmt.Errorf("modelId is required")
 	}
@@ -298,6 +331,11 @@ func (s *Server) registerModel(session *yamux.Session, handshake *Handshake, rem
 		RemoteAddr:  remoteAddr,
 		ConnectedAt: time.Now(),
 		Available:   false,
+	}
+	if p2p != nil {
+		if d := p2p.getDirect(); d != nil && !d.IsClosed() {
+			entry.SetDirect(d)
+		}
 	}
 	s.pool.Add(entry)
 	*entries = append(*entries, entry)
@@ -363,12 +401,19 @@ func (s *Server) Shutdown(timeout time.Duration) error {
 
 var globalServer *Server
 
-// StartGlobalServer 启动全局服务器
+// StartGlobalServer 启动全局服务器（兼容旧调用，默认不启用 P2P）
 func StartGlobalServer(addr string, validateKey ValidateAPIKeyFunc) error {
-	cfg := ServerConfig{
+	return StartGlobalServerWithConfig(ServerConfig{
 		Addr:           addr,
 		WarmupDuration: 10 * time.Second,
 		ValidateKey:    validateKey,
+	})
+}
+
+// StartGlobalServerWithConfig 按完整配置启动全局服务器（含 P2P 直连）。
+func StartGlobalServerWithConfig(cfg ServerConfig) error {
+	if cfg.WarmupDuration <= 0 {
+		cfg.WarmupDuration = 10 * time.Second
 	}
 	globalServer = NewServer(cfg)
 	return globalServer.Start()

@@ -32,6 +32,9 @@ func main() {
 		Version:           envStr("NP_VERSION", "dev"),
 		HeartbeatInterval: envDur("NP_HEARTBEAT", 15*time.Second),
 		IdleTimeout:       envDur("NP_IDLE_TIMEOUT", 10*time.Minute),
+
+		// 默认允许 127.0.0.1:19000（local_tunnel）；其他非回环目标需显式配置。
+		AllowedForwardTargets: splitCSV(envStr("NP_FORWARD_TARGETS", "127.0.0.1:19000")),
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

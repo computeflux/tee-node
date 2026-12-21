@@ -38,6 +38,11 @@ type Config struct {
 	CAFile      string
 	Version     string
 
+	// AllowedForwardTargets 允许 server 通过元数据帧 Target TLV 指定的非回环
+	// raw TCP 转发目标（host:port，NP_FORWARD_TARGETS 逗号分隔）。回环地址
+	// （127.0.0.0/8、::1、localhost）始终允许，默认无需配置。
+	AllowedForwardTargets []string
+
 	HeartbeatInterval time.Duration // 默认 15s
 	IdleTimeout       time.Duration // 默认 10m（业务口 keep-alive 空闲回收）
 }
@@ -61,6 +66,15 @@ func (c *Config) Resolve() error {
 	}
 	if c.LocalTarget == "" {
 		return errors.New("local_target is required")
+	}
+	for _, t := range c.AllowedForwardTargets {
+		host, port, err := net.SplitHostPort(t)
+		if err != nil || host == "" || port == "" {
+			return fmt.Errorf("forward_targets entry %q: want host:port", t)
+		}
+		if n, perr := strconv.Atoi(port); perr != nil || n < 1 || n > 65535 {
+			return fmt.Errorf("forward_targets entry %q: bad port", t)
+		}
 	}
 	if c.CertFile == "" || c.KeyFile == "" || c.CAFile == "" {
 		return errors.New("cert / key / ca files are required")
@@ -241,7 +255,7 @@ func runSession(ctx context.Context, url string, baseTLS *tls.Config, cfg Config
 			if err != nil {
 				return
 			}
-			go feedStream(sctx, st, listener, logger)
+			go feedStream(sctx, st, listener, cfg, logger)
 		}
 	}()
 

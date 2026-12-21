@@ -53,6 +53,7 @@ func main() {
 		"business", srv.BusinessAddr(),
 		"business_tls", cfg.BusinessTLS.Cert != "",
 		"tunnel", srv.TunnelAddr(),
+		"forwards", srv.ForwardAddrs(),
 		"public_addr", cfg.PublicAddr,
 		"geo", resolver.String(),
 		"nodes", len(cfg.Nodes),

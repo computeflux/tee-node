@@ -22,13 +22,16 @@ const MaxBodySize = 16 * 1024 * 1024
 type FrameType uint8
 
 const (
-	FrameTypeRequest         FrameType = 1 // TEE-Node -> LocalClient: HTTP request
-	FrameTypeHeader          FrameType = 2 // LocalClient -> TEE-Node: HTTP response header
-	FrameTypeData            FrameType = 3 // LocalClient -> TEE-Node: response body chunk (binary)
-	FrameTypeDone            FrameType = 4 // LocalClient -> TEE-Node: end of response
-	FrameTypeError           FrameType = 5 // LocalClient -> TEE-Node: upstream error
-	FrameTypeModelRegister   FrameType = 6 // LocalClient -> TEE-Node: register a new model
-	FrameTypeModelUnregister FrameType = 7 // LocalClient -> TEE-Node: unregister a model
+	FrameTypeRequest         FrameType = 1  // TEE-Node -> LocalClient: HTTP request
+	FrameTypeHeader          FrameType = 2  // LocalClient -> TEE-Node: HTTP response header
+	FrameTypeData            FrameType = 3  // LocalClient -> TEE-Node: response body chunk (binary)
+	FrameTypeDone            FrameType = 4  // LocalClient -> TEE-Node: end of response
+	FrameTypeError           FrameType = 5  // LocalClient -> TEE-Node: upstream error
+	FrameTypeModelRegister   FrameType = 6  // LocalClient -> TEE-Node: register a new model
+	FrameTypeModelUnregister FrameType = 7  // LocalClient -> TEE-Node: unregister a model
+	FrameTypeP2POffer        FrameType = 8  // LocalClient -> TEE-Node: 打洞候选 + nonce（yamux 控制流）
+	FrameTypeP2PAnswer       FrameType = 9  // TEE-Node -> LocalClient: 候选 + 证书指纹 + token
+	FrameTypeP2PAuth         FrameType = 10 // LocalClient -> TEE-Node（QUIC 首条 stream）: 回传 token
 )
 
 // ── Request Frame (JSON) ─────────────────────────────────
@@ -209,4 +212,37 @@ func ReadHandshake(conn net.Conn) (*Handshake, error) {
 		return nil, fmt.Errorf("protocol version mismatch: client=%d server=%d", h.Version, ProtocolVersion)
 	}
 	return &h, nil
+}
+
+// Stream 是隧道数据流的最小抽象（yamux stream / QUIC stream 均实现）。
+type Stream interface {
+	io.ReadWriteCloser
+}
+
+// Candidate 一个打洞候选地址（IP:Port）。
+type Candidate struct {
+	IP   string `json:"ip"`
+	Port int    `json:"port"`
+}
+
+// P2POfferFrame 客户端通过 yamux 控制流发送的 P2P 协商请求。
+type P2POfferFrame struct {
+	Version    int         `json:"version"`
+	Nonce      []byte      `json:"nonce"`
+	Candidates []Candidate `json:"candidates"`
+}
+
+// P2PAnswerFrame 服务端返回的 P2P 应答（候选 + QUIC 证书指纹 + 一次性 token）。
+type P2PAnswerFrame struct {
+	Version         int         `json:"version"`
+	Nonce           []byte      `json:"nonce"`
+	Candidates      []Candidate `json:"candidates"`
+	CertFingerprint []byte      `json:"certFingerprint,omitempty"`
+	Token           string      `json:"token,omitempty"`
+	Error           string      `json:"error,omitempty"`
+}
+
+// P2PAuthFrame 客户端在 QUIC 首条 stream 上回传 token（绑定 ProviderID）。
+type P2PAuthFrame struct {
+	Token string `json:"token"`
 }

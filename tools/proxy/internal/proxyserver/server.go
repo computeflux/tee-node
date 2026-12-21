@@ -26,6 +26,7 @@ type Server struct {
 	cfg      Config
 	ln       net.Listener
 	tunLn    net.Listener
+	forwards []*forwardRuntime
 	reg      *registry.Registry
 	resolver geo.Resolver
 	lim      *limiter
@@ -148,10 +149,19 @@ func New(cfg Config, resolver geo.Resolver, logger *slog.Logger) (*Server, error
 		bizCert, bizKey = cfg.BusinessTLS.Cert, cfg.BusinessTLS.Key
 	}
 
+	// 端口转发监听（19000/tcp、19001/udp 等）：启动时一次性绑定，fail-fast。
+	forwards, err := bindForwards(cfg.PortForwards)
+	if err != nil {
+		ln.Close()
+		tunLn.Close()
+		return nil, err
+	}
+
 	s := &Server{
 		cfg:               cfg,
 		ln:                ln,
 		tunLn:             tunLn,
+		forwards:          forwards,
 		reg:               registry.New(regionOf, heartbeatTimeout),
 		resolver:          resolver,
 		lim:               newLimiter(cfg.Limits),
@@ -183,6 +193,25 @@ func New(cfg Config, resolver geo.Resolver, logger *slog.Logger) (*Server, error
 func (s *Server) BusinessAddr() string { return s.ln.Addr().String() }
 func (s *Server) TunnelAddr() string   { return s.tunLn.Addr().String() }
 
+// ForwardAddrs 返回所有已绑定端口转发的 name → 实际监听地址（含测试时的 :0 实际端口）。
+func (s *Server) ForwardAddrs() map[string]string {
+	out := make(map[string]string, len(s.forwards))
+	for _, rt := range s.forwards {
+		out[rt.cfg.Name] = rt.addr
+	}
+	return out
+}
+
+// ForwardAddr 返回指定名称端口转发的实际监听地址（不存在返回空串）。
+func (s *Server) ForwardAddr(name string) string {
+	for _, rt := range s.forwards {
+		if rt.cfg.Name == name {
+			return rt.addr
+		}
+	}
+	return ""
+}
+
 // HealthyNodeIDs 当前健康节点（供测试/运维观测）。
 func (s *Server) HealthyNodeIDs() []string { return s.reg.HealthyIDs() }
 
@@ -207,10 +236,14 @@ func (s *Server) Run(ctx context.Context) error {
 	s.wg.Add(2)
 	go s.acceptTunnel()
 	go s.watchdog()
+	s.startForwards()
 
 	<-ctx.Done()
 	s.log.Info("shutting down")
 	s.tunLn.Close()
+	for _, rt := range s.forwards {
+		rt.close()
+	}
 	for _, n := range s.reg.Nodes() {
 		n.Session.Close()
 	}

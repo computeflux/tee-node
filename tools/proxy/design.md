@@ -360,7 +360,7 @@ Zed/客户端 ──HTTPS(TLS 在 VPS 终结)──▶ VPS:8443 [proxy-server L7
 
 ### 11.5 限制与已知边界
 
-- 业务口只服务 **HTTP(S)**；非 HTTP 的裸 TCP 不再转发（L4 能力移除，git 历史可查）。
+- 业务口只服务 **HTTP(S)**；非 HTTP 的裸 TCP 不通过业务口转发（L4 能力移除，git 历史可查）。特定端口通过独立 `port_forwards` 显式转发（如 19000/tcp），见 §12。
 - **WebSocket 未验证**：ReverseProxy 的 Upgrade 路径理论上可穿透（两侧 hop-by-hop 处理由 stdlib 保证），未写测试；需要时补。
 - agent 回源目标必须是**明文 HTTP**（30152 现状）；若将来目标改 HTTPS 需给 agent 加 scheme/证书配置。
 - 测试假 backend 不能用 `io.Copy(w, r.Body)` 回显：dst 为 ResponseWriter 时走 net/http `ReadFrom` 嗅探路径（先写 512 字节 SniffLen），与流式请求体叠加会静默截断——测试已改用 ReadAll+Write 并注释说明。
@@ -368,3 +368,19 @@ Zed/客户端 ──HTTPS(TLS 在 VPS 终结)──▶ VPS:8443 [proxy-server L7
 ### 11.6 测试覆盖
 
 `internal/proxyserver/integration_test.go`：地域路由（cn/other）、跨地域兜底、全灭 503、审计头透传（XFF 首值/请求 ID）、per-IP 并发限流 429、POST 大 body 透传、SSE 流式即时性（首事件 <500ms，后端 600ms/事件）、业务口 TLS 终结（信任内部 CA 的 https 通、明文打 TLS 口回 400）。`-count=3/5` 无 flaky。
+
+## 12. 端口转发（port_forwards：19000/tcp、19001/udp）
+
+在 §11 的 L7 业务口之外，为 token-client 的 local_tunnel 与 P2P 打洞新增有边界的端口转发：
+
+| 配置 | 用途 | 数据路径 |
+|------|------|----------|
+| `protocol: tcp` + `node` + `local` | 公网 TCP → 节点本机地址（如 `:19000` → `127.0.0.1:19000`，token-client local_tunnel 信令/兜底） | 公网 accept → 选指定节点 yamux stream → 元数据帧 `Target` TLV（`0xE2`）→ agent 拨节点本机目标 → `pipe.Bidir` 盲转发 |
+| `protocol: udp` + `mode: stun` | STUN-lite 地址反射（`:19001/udp`，P2P 打洞） | proxy-server 直接应答 RFC 5389 Binding Request（返回 XOR-MAPPED-ADDRESS 观察到的源地址） |
+
+要点：
+
+- `19000/tcp 走 agent 隧道`：节点无公网 IP，必须由 agent 代为拨节点本机 `127.0.0.1:19000`；元数据帧新增私有 TLV `0xE2` 携带目标 `host:port`，缺省时仍走原 L7 HTTP 路径（与旧 agent 兼容；raw 转发需要新 agent）。agent 侧只允许回环目标，其他目标需用 `NP_FORWARD_TARGETS` 白名单（默认 `127.0.0.1:19000`；若 tee-node 在 Docker 容器中且 19000 未发布，需设为容器 IP:19000，如 `172.17.0.2:19000`）。
+- **19001/udp 必须由 VPS 直接应答，不能隧道转发到节点**：若经隧道转发，节点只能看到 VPS/agent 的源地址，无法用于 NAT 穿透。
+- 部署：`hack/nodeproxy-deploy-to-test.sh` 生成的 `server.yaml` 已包含 `local-tunnel`(19000/tcp) 与 `stun`(19001/udp)；VPS 防火墙/安全组需放行 TCP 19000 与 UDP 19001。
+- 测试：`internal/stunlite` 单测（IPv4/IPv6 反射与解析）、`integration_test.go` 的 `TestPortForwardTCP` / `TestPortForwardSTUN`、协议 `Target` TLV 往返。

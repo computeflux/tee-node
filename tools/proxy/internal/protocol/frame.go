@@ -39,6 +39,9 @@ const (
 	// 故与未来 tee-node 的 PROXY protocol 支持前向兼容。
 	tlvConnID    = 0xE0
 	tlvTimestamp = 0xE1
+	// tlvTarget：可选，非空表示该 stream 是 raw TCP 转发（而非 HTTP/1.1），
+	// 值为 agent 侧要拨的节点本机目标 host:port（经鉴权隧道，仅允许回环/白名单）。
+	tlvTarget = 0xE2
 
 	// maxMetaPayload 对「地址 + TLV」的合理性上限（IPv4=16B / IPv6=36B + 少量 TLV）。
 	maxMetaPayload = 512
@@ -66,6 +69,8 @@ type MetaFrame struct {
 	SrcPort   uint16
 	DstIP     net.IP // 公开入口（参考信息，审计链以 src 为准）
 	DstPort   uint16
+	// Target 仅 raw TCP 端口转发流设置（非空 → agent 走盲转发而非 HTTP）。
+	Target string
 }
 
 // WriteMetaFrame 写入元数据帧。
@@ -105,6 +110,15 @@ func WriteMetaFrame(w io.Writer, f MetaFrame) error {
 	payload = append(payload, f.ConnID[:]...)
 	payload = append(payload, tlvTimestamp, 0, 8)
 	payload = binary.BigEndian.AppendUint64(payload, ts)
+	if f.Target != "" {
+		t := []byte(f.Target)
+		if len(t) > maxMetaPayload {
+			return fmt.Errorf("protocol: target too large: %d", len(t))
+		}
+		payload = append(payload, tlvTarget)
+		payload = binary.BigEndian.AppendUint16(payload, uint16(len(t)))
+		payload = append(payload, t...)
+	}
 
 	if len(payload) > maxMetaPayload {
 		return fmt.Errorf("protocol: meta payload too large: %d", len(payload))
@@ -197,6 +211,8 @@ func ReadMetaFrame(r io.Reader) (*MetaFrame, []byte, error) {
 			if l == 8 {
 				f.Timestamp = time.Unix(0, int64(binary.BigEndian.Uint64(v)))
 			}
+		case tlvTarget:
+			f.Target = string(v)
 		}
 	}
 	return f, raw, nil

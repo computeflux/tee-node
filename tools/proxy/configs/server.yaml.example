@@ -34,6 +34,20 @@ nodes:                            # 权威映射：agent 证书 CN 必须等于 
   - { id: node-cn-01, region: cn }
   - { id: node-us-01, region: other }
 
+# 公网端口转发（经既有 mTLS/yamux agent 隧道，节点无需公网 IP）
+#   protocol: tcp + node/local → 把公网 TCP 连接盲转到指定节点本机地址
+#   protocol: udp + mode: stun → proxy-server 直接作为 STUN-lite 反射服务（返回观察到的源地址）
+port_forwards:
+  - name: local-tunnel
+    listen: ":19000"              # token-client 的 local_tunnel 入口（转发到节点 19000）
+    protocol: tcp
+    node: "node-cn-01"
+    local: "127.0.0.1:19000"
+  - name: stun
+    listen: ":19001"              # P2P 打洞地址反射（UDP）
+    protocol: udp
+    mode: stun
+
 tls:                              # 内部 CA 由 deploy/ca-init.sh 生成
   ca:   /etc/nodeproxy/ca.pem
   cert: /etc/nodeproxy/server.pem

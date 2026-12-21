@@ -54,6 +54,50 @@
         {
             "name": "RELAY_FROM_BLOCK_8453",
             "fromHost": true
+        },
+        {
+            "name": "LOCAL_TUNNEL_P2P_STUN",
+            "fromHost": true
+        },
+        {
+            "name": "TEE_USAGE_SETTLEMENT_ENABLED",
+            "fromHost": true
+        },
+        {
+            "name": "NOTIFY_ENABLED",
+            "fromHost": true
+        },
+        {
+            "name": "NOTIFY_LLM_BASE_URL",
+            "fromHost": true
+        },
+        {
+            "name": "NOTIFY_LLM_KEY",
+            "fromHost": true
+        },
+        {
+            "name": "NOTIFY_LLM_MODEL",
+            "fromHost": true
+        },
+        {
+            "name": "LOG_LEVEL",
+            "fromHost": true
+        },
+        {
+            "name": "LOG_STDOUT",
+            "fromHost": true
+        },
+        {
+            "name": "LOG_FILE",
+            "fromHost": true
+        },
+        {
+            "name": "LOG_DIR",
+            "fromHost": true
+        },
+        {
+            "name": "VALIDATOR_PROXY_URLS",
+            "fromHost": true
         }
     ],
     "files": [

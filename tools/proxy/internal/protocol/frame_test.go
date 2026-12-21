@@ -102,6 +102,32 @@ func TestReadMetaFrameTruncated(t *testing.T) {
 	require.ErrorIs(t, err, ErrTruncated)
 }
 
+func TestMetaFrameTargetRoundTrip(t *testing.T) {
+	f := MetaFrame{
+		ConnID:    NewConnID(),
+		Timestamp: time.Now(),
+		SrcIP:     net.ParseIP("203.0.113.7"),
+		SrcPort:   1234,
+		DstIP:     net.ParseIP("198.51.100.1"),
+		DstPort:   19000,
+		Target:    "127.0.0.1:19000",
+	}
+	var buf bytes.Buffer
+	require.NoError(t, WriteMetaFrame(&buf, f))
+	got, _, err := ReadMetaFrame(&buf)
+	require.NoError(t, err)
+	require.Equal(t, f.Target, got.Target)
+	require.Equal(t, f.SrcPort, got.SrcPort)
+
+	// HTTP 路径（Target 为空）：不写 Target TLV，读回为空，兼容旧 agent
+	f.Target = ""
+	var buf2 bytes.Buffer
+	require.NoError(t, WriteMetaFrame(&buf2, f))
+	got2, _, err := ReadMetaFrame(&buf2)
+	require.NoError(t, err)
+	require.Empty(t, got2.Target)
+}
+
 func binaryUint16(b []byte) uint16 {
 	return uint16(b[0])<<8 | uint16(b[1])
 }

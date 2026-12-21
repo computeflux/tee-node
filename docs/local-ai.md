@@ -355,6 +355,7 @@ mutation {
 | "open yamux stream" 失败 | 本地客户端已断线但连接池未清理 | 等待 30s 心跳清理，或重启客户端 |
 | 本地模型返回 502 | Ollama 未启动或端口错误 | 检查 `ollama serve` 和 `-local` 参数 |
 | 流式响应中断 | 网络不稳定或本地模型超时 | 检查客户端日志和 Ollama 日志 |
+| `yamux: keepalive failed: i/o deadline reached` | 经 VPS 转发时链路抖动/拥塞，旧配置 5s keepalive 超时过紧 | 已改为 15s 间隔 / 30s 写与 Pong 超时；服务端与 token-client 均需重新构建 |
 
 ## 14. 安全建议
 
@@ -362,3 +363,42 @@ mutation {
 2. **API Key**：合约中 `apiKeys` 与客户端 `-key` 必须匹配，防止未授权客户端接入。
 3. **连接数上限**：Yamux `MaxStreamWindowSize` 已设为 1MB，可根据本地 GPU 显存调整并发。
 4. **网络隔离**：本地客户端与 Ollama 建议在同一台机器或同一内网，避免公网暴露 Ollama 端口。
+
+## 15. P2P 直连（可选，降低 relay 延迟）
+
+除现有的 TCP + yamux 反向隧道（经 VPS `:19000` 转发）外，支持打洞后 QUIC 直连，
+减少 tee-node 节点 ↔ token-client 之间的 VPS 中转延迟：
+
+- 信令复用已认证的 yamux 控制流：token-client 发 `P2POffer`（UDP 候选 + nonce），节点回
+  `P2PAnswer`（候选 + QUIC 证书指纹 + 一次性 token）。
+- 地址反射由公网 VPS 上的 `proxy-server` 提供（`port_forwards` 的 `19001/udp` STUN-lite，
+  见 `tools/proxy/design.md` §12）；不能经隧道转发到节点（源地址会被替换为 VPS）。
+- 双方用同一个 UDP socket 完成 STUN → punch → `quic.Transport` 握手；
+  token-client 在首条 QUIC stream 回传 token 绑定 ProviderID。
+- 直连建立后 `local_tunnel` 连接池优先走 QUIC（`PoolEntry.OpenStream`），relay 保留作
+  控制面与兜底；对称 NAT / UDP 被封 / 握手失败自动回退 relay。
+
+启用方式：
+
+```bash
+# 节点（tee-node）
+export LOCAL_TUNNEL_P2P_STUN=<VPS公网IP>:19001   # 留空 = 禁用（仅 relay）
+# token-client 默认按 gateway 主机派生 19001，可用环境变量覆盖：
+export TOKEN_CLIENT_P2P_STUN=<VPS公网IP>:19001
+```
+
+注意：`P2P` 直连段使用 QUIC TLS1.3 + 证书指纹固定；信令与 relay 仍在现有 `:19000`
+通道（当前为明文 TCP，建议后续叠加 TLS）。
+
+部署要点：
+
+1. **enclave 环境变量白名单**：EGo 只把 `hack/build/enclave.json` 的 `env` 列表中
+   `fromHost: true` 的变量传入 enclave；`LOCAL_TUNNEL_P2P_STUN` 已加入该列表。
+   后续新增节点环境变量时必须同步加白名单并重新构建镜像，否则 `os.Getenv` 会返回空。
+2. **VPS 云安全组**：不仅 `proxy-server` 要监听 `19001/udp`，云安全组/防火墙也必须放行
+   UDP `19001` 入站（节点与 token-client 都要向该端口发 STUN 查询）。验证：
+   `ss -lunp | grep 19001` 且外部主机能收到 Binding Success 响应；若不通会自动回退 relay。
+3. **token-client**：需使用包含 P2P 代码的新版本；默认 STUN 为 gateway 主机 + `:19001`，
+   可用 `TOKEN_CLIENT_P2P_STUN` 覆盖。若云安全组未放行 UDP `19001`，建议节点侧将
+   `LOCAL_TUNNEL_P2P_STUN` 显式置空以禁用 P2P（仅走 TCP relay，避免反复打洞重试），
+   token-client 收到 `p2p not enabled` 后会自动停留在 relay。

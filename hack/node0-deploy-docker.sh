@@ -141,6 +141,7 @@ docker run -d \
     -e "RELAY_FROM_BLOCK_84532=${RELAY_FROM_BLOCK_84532:-58640908}" \
     -e "NOTIFY_PUSH_SECRET=$NOTIFY_PUSH_SECRET" \
     -e "NOTIFY_ACTIVES_URL=$NOTIFY_ACTIVES_URL" \
+    -e "LOCAL_TUNNEL_P2P_STUN=${LOCAL_TUNNEL_P2P_STUN-test-api.computeflux.ai:19001}" \
     "$IMAGE" || { echo "ERROR: docker run failed." 1>&2; exit 1; }
 
 docker ps --filter "name=$NAME"

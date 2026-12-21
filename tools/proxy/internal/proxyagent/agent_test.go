@@ -38,11 +38,24 @@ func TestConfigResolveValidation(t *testing.T) {
 		"no node id":      func(c *Config) { c.NodeID = "" },
 		"no local target": func(c *Config) { c.LocalTarget = "" },
 		"no cert files":   func(c *Config) { c.CertFile = "" },
+		"bad forward target": func(c *Config) {
+			c.AllowedForwardTargets = []string{"no-port"}
+		},
 	}
 	for name, f := range cases {
 		c := mut(f)
 		require.Error(t, c.Resolve(), "case %q should fail", name)
 	}
+}
+
+func TestValidateForwardTarget(t *testing.T) {
+	for _, target := range []string{"127.0.0.1:19000", "localhost:19000", "[::1]:19000"} {
+		require.NoError(t, validateForwardTarget(target, nil), target)
+	}
+	require.Error(t, validateForwardTarget("10.0.0.5:19000", nil))
+	require.NoError(t, validateForwardTarget("10.0.0.5:19000", []string{"10.0.0.5:19000"}))
+	require.Error(t, validateForwardTarget("127.0.0.1:notaport", nil))
+	require.Error(t, validateForwardTarget("127.0.0.1", nil))
 }
 
 func TestBackoffWithJitter(t *testing.T) {

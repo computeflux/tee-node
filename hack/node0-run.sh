@@ -251,6 +251,15 @@ Environment="NOTIFY_ACTIVES_URL=$NOTIFY_ACTIVES_URL"
 EOF
 sudo systemctl daemon-reload
 
+# ── P2P 直连：默认指向测试 VPS 的 STUN-lite（19001/udp）；显式置空可禁用 ──
+echo "Configuring LOCAL_TUNNEL_P2P_STUN for tee-node0.service ..."
+sudo mkdir -p /etc/systemd/system/tee-node0.service.d
+sudo tee /etc/systemd/system/tee-node0.service.d/p2p.conf >/dev/null <<EOF
+[Service]
+Environment="LOCAL_TUNNEL_P2P_STUN=${LOCAL_TUNNEL_P2P_STUN-test-api.computeflux.ai:19001}"
+EOF
+sudo systemctl daemon-reload
+
 # ── 检查并终止已有进程 ──
 if systemctl is-active --quiet tee-node0.service 2>/dev/null; then
     echo "Stopping existing tee-node0.service ..."

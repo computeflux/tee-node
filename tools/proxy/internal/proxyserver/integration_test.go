@@ -18,6 +18,7 @@ import (
 
 	"github.com/computeflux/nodeproxy/internal/proxyagent"
 	"github.com/computeflux/nodeproxy/internal/proxyserver"
+	"github.com/computeflux/nodeproxy/internal/stunlite"
 	"github.com/computeflux/nodeproxy/internal/testutil"
 	"github.com/stretchr/testify/require"
 )
@@ -446,6 +447,113 @@ func TestSSEStreaming(t *testing.T) {
 	}
 	require.Contains(t, got[0], "event-2")
 	require.Contains(t, got[1], "event-3")
+}
+
+// startTCPEchoBackend 启动一个回环 TCP echo 服务（模拟节点本机 19000 local_tunnel）。
+func startTCPEchoBackend(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				buf := make([]byte, 32*1024)
+				for {
+					n, err := c.Read(buf)
+					if n > 0 {
+						if _, werr := c.Write(buf[:n]); werr != nil {
+							return
+						}
+					}
+					if err != nil {
+						return
+					}
+				}
+			}(c)
+		}
+	}()
+	return ln.Addr().String()
+}
+
+// TestPortForwardTCP 验证 19000 类 TCP 端口转发：公网监听 → agent 隧道 →
+// 节点本机目标（双向字节透传），且目标由元数据帧 Target TLV 指定。
+func TestPortForwardTCP(t *testing.T) {
+	dir := t.TempDir()
+	certs := testutil.WriteCerts(t, dir, []string{"IP:127.0.0.1"}, []string{"node-a"})
+	httpBackend := startHTTPBackend(t, "AAA")
+	echoAddr := startTCPEchoBackend(t)
+
+	cfg := testServerConfig(certs)
+	cfg.Nodes = []proxyserver.NodeConfig{{ID: "node-a", Region: "cn"}}
+	cfg.PortForwards = []proxyserver.PortForwardConfig{{
+		Name: "local-tunnel", Listen: "127.0.0.1:0", Protocol: "tcp", Node: "node-a", Local: echoAddr,
+	}}
+
+	res := &stubResolver{}
+	res.set("cn")
+	srv := startServer(t, cfg, res)
+	fwdAddr := srv.ForwardAddr("local-tunnel")
+	require.NotEmpty(t, fwdAddr)
+
+	agentCtx, agentCancel := context.WithCancel(context.Background())
+	defer agentCancel()
+	startAgent(t, agentCtx, srv, certs, "node-a", httpBackend.addr())
+	waitHealthy(t, srv, "node-a")
+
+	conn, err := net.DialTimeout("tcp", fwdAddr, 5*time.Second)
+	require.NoError(t, err)
+	defer conn.Close()
+	require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
+
+	for _, msg := range []string{"ping-1", "ping-2-with-more-bytes"} {
+		_, err = conn.Write([]byte(msg))
+		require.NoError(t, err)
+		buf := make([]byte, len(msg))
+		_, err = io.ReadFull(conn, buf)
+		require.NoError(t, err)
+		require.Equal(t, msg, string(buf))
+	}
+}
+
+// TestPortForwardSTUN 验证 19001/udp STUN-lite：返回客户端观察到的源地址。
+func TestPortForwardSTUN(t *testing.T) {
+	dir := t.TempDir()
+	certs := testutil.WriteCerts(t, dir, []string{"IP:127.0.0.1"}, []string{"node-a"})
+	cfg := testServerConfig(certs)
+	cfg.Nodes = []proxyserver.NodeConfig{{ID: "node-a", Region: "cn"}}
+	cfg.PortForwards = []proxyserver.PortForwardConfig{{
+		Name: "stun", Listen: "127.0.0.1:0", Protocol: "udp", Mode: "stun",
+	}}
+
+	res := &stubResolver{}
+	res.set("cn")
+	srv := startServer(t, cfg, res)
+	addr := srv.ForwardAddr("stun")
+	require.NotEmpty(t, addr)
+
+	remote, err := net.ResolveUDPAddr("udp", addr)
+	require.NoError(t, err)
+	pc, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 0})
+	require.NoError(t, err)
+	defer pc.Close()
+
+	_, err = pc.WriteTo(stunlite.NewBindingRequest(), remote)
+	require.NoError(t, err)
+	require.NoError(t, pc.SetReadDeadline(time.Now().Add(3*time.Second)))
+	buf := make([]byte, 1500)
+	n, _, err := pc.ReadFrom(buf)
+	require.NoError(t, err)
+	mapped, err := stunlite.MappedAddr(buf[:n])
+	require.NoError(t, err)
+	local := pc.LocalAddr().(*net.UDPAddr)
+	require.Equal(t, local.Port, mapped.Port)
+	require.True(t, local.IP.Equal(mapped.IP), "mapped=%v local=%v", mapped.IP, local.IP)
 }
 
 // TestBusinessTLS 验证业务口 TLS 终结：客户端↔VPS 加密（信任内部 CA 即通），
