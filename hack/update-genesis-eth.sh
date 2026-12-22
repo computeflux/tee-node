@@ -3,9 +3,9 @@ set -e
 
 # ── 将 ETH 地址转换为 UniAddr 并更新创世文件 sudo 字段 ──
 # 用法:
-#   ./scripts/update-genesis-eth.sh 0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B
-#   ./scripts/update-genesis-eth.sh 0xADDR1 --nodes /srv/token_node0 /srv/token_node1
-#   ./scripts/update-genesis-eth.sh --addresses addr.txt --nodes /srv/token_node0
+#   ./hack/update-genesis-eth.sh 0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B
+#   ./hack/update-genesis-eth.sh 0xADDR1 --nodes cache/node0 cache/node1
+#   ./hack/update-genesis-eth.sh --addresses addr.txt --nodes cache/node0
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -46,7 +46,7 @@ while [[ $# -gt 0 ]]; do
             echo ""
             echo "示例:"
             echo "  $0 0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B"
-            echo "  $0 -a addresses.txt -n /srv/token_node0 /srv/token_node1"
+            echo "  $0 -a addresses.txt -n cache/node0 cache/node1"
             exit 0
             ;;
         *)
@@ -58,7 +58,7 @@ done
 
 # ── 默认节点目录 ──
 if [[ ${#NODES[@]} -eq 0 ]]; then
-    NODES=(/srv/token_node0 /srv/token_node1 /srv/token_node2)
+    NODES=("$PROJECT_DIR/cache/node0" "$PROJECT_DIR/cache/node1" "$PROJECT_DIR/cache/node2")
 fi
 
 # ── 校验 ──

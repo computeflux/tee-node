@@ -5,9 +5,10 @@ set -e
 # 用法:
 #   ./hack/update-genesis-validator.sh <ADDRESS> <PUBKEY>
 #   ./hack/update-genesis-validator.sh <ADDRESS> <PUBKEY> --power 10 --name "node0"
-#   ./hack/update-genesis-validator.sh --nodes /srv/token_node0 <ADDRESS> <PUBKEY>
+#   ./hack/update-genesis-validator.sh --nodes cache/node0 <ADDRESS> <PUBKEY>
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 # ── 解析参数 ──
 ADDRESS=""
@@ -56,7 +57,7 @@ done
 
 # ── 默认节点目录 ──
 if [[ ${#NODES[@]} -eq 0 ]]; then
-    NODES=(/srv/token_node0 /srv/token_node1 /srv/token_node2)
+    NODES=("$PROJECT_DIR/cache/node0" "$PROJECT_DIR/cache/node1" "$PROJECT_DIR/cache/node2")
 fi
 
 # ── 校验 ──

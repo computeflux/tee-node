@@ -28,7 +28,7 @@
 //
 //	go build -o hack/build/reset-node-state ./tools/reset-node-state
 //	# wipe consensus state (keep node-local data):
-//	./hack/build/reset-node-state -db /srv/token_node0/token_chain_data/wetee [-dry-run]
+//	./hack/build/reset-node-state -db cache/node0/token_chain_data/wetee [-dry-run]
 //	# transplant consensus state from a healthy node:
 //	./hack/build/reset-node-state -db <dst>/wetee -copy-from <src>/wetee
 package main

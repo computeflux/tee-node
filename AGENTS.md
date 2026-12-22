@@ -41,7 +41,7 @@ export OE_MODE=SIM                # TEE 模式: SIM（开发）/ HW（生产）
 #   relay 扫描起点默认用 Token 部署块自动探测（CodeAt 二分），可用 RELAY_FROM_BLOCK_<chainID> 覆盖。
 #   Token 地址未设置则不连 Base（config.GetChainConfigs 过滤）；RPC 必须私有节点（公共 RPC 限速）。
 #   relay 扫描起点默认用 Token 部署块自动探测（CodeAt 二分），可用 RELAY_FROM_BLOCK_<chainID> 覆盖。
-#   node0-run.sh / node1-deploy-to-test.sh / node2-deploy-docker.sh 会把 BASE_* 透传到 systemd drop-in / docker -e。
+#   hack/node-v2-deploy-docker.sh / hack/node-v2-run.sh 配置节点容器的 docker -e 环境变量。
 # LOG_API_TOKEN  /api/logs 日志查询端点 token（供 tee-node-monitor 远程拉取日志；未设置则端点 404 关闭）
 # 用户通知（actives 消息中心）: NOTIFY_ENABLED（总开关，默认 true）/ NOTIFY_ACTIVES_URL / NOTIFY_PUSH_SECRET
 #   TEE_USAGE_SETTLEMENT_ENABLED — 「Usage settlement」结算通知子开关，**默认 false（暂停）**：
@@ -66,7 +66,7 @@ OE_SIMULATION=1 ego run ./hack/build/dsecret
 
 ## 脚本
 
-共 25 个脚本，按用途分组。以下命令默认在 `apps/tee-node` 下执行（`cd apps/tee-node`）；脚本会按自身位置定位项目根，只有 `chain_init.sh` / `chain_gen_node.sh` 以**调用时的当前目录**为基准。
+脚本按用途分组。以下命令默认在 `apps/tee-node` 下执行（`cd apps/tee-node`）；脚本会按自身位置定位项目根；v2 节点数据目录为 `cache/node{0,1,2}`（`cache/` 被 `.gitignore` 忽略）。
 
 ### 构建与代码生成
 
@@ -84,34 +84,26 @@ OE_SIMULATION=1 ego run ./hack/build/dsecret
 
 | 脚本 | 用途 | 用法 |
 |------|------|------|
-| `hack/chain_init.sh` | 用 `cometbft init` 在当前工作目录生成 `_chain_init/`（`genesis.json`、`node_key.json`、`priv_validator_key.json`、`priv_validator_state.json`）；需 `cometbft` 在 PATH / `~/go/bin` / `/usr/local/bin` / `/usr/bin`。 | `./hack/chain_init.sh`（产物为 `./_chain_init`，不在脚本目录） |
-| `hack/chain_gen_node.sh [输出目录]` | 读取当前目录下 `_chain_init/config/genesis.json`，生成共享同一创世块、但 node/validator 密钥独立的新节点配置；⚠️ 会先 `rm -rf` 输出目录（默认 `./_chain_node`）。 | `./hack/chain_gen_node.sh` 或 `./hack/chain_gen_node.sh /srv/token_node3` |
-| `cache/chain_v2_init.sh` | v2 测试链创世种子：在 `cache/node0/token_chain_data` 直接 `cometbft init`（产物落节点目录，不落 `_chain_init/`）。需 cometbft（建议从 `go.mod` replace 指向的 patched 本地 cometbft `go install ./cmd/cometbft`，带 tee-attestation 补丁，与链上二进制同源）。⚠️ 覆盖 node0 的 genesis/node_key/priv_validator_key 与 priv_validator_state。 | `./cache/chain_v2_init.sh` |
-| `cache/chain_v2_gen_node.sh <N>` | v2 测试链追加节点：以 `cache/node0` 的 genesis 为创世，在 `cache/node<N>/token_chain_data` 生成独立 node/validator 密钥（genesis 后置覆盖，保证三节点字节一致）。N=0 会拒绝。⚠️ 覆盖该节点同名 genesis/密钥文件。 | `./cache/chain_v2_gen_node.sh 1`；`./cache/chain_v2_gen_node.sh 2` |
+| `hack/chain_v2_init.sh` | v2 测试链创世种子：在 `cache/node0/token_chain_data` 直接 `cometbft init`（产物落节点目录，不落 `_chain_init/`）。需 cometbft（建议从 `go.mod` replace 指向的 patched 本地 cometbft `go install ./cmd/cometbft`，带 tee-attestation 补丁，与链上二进制同源）。⚠️ 覆盖 node0 的 genesis/node_key/priv_validator_key 与 priv_validator_state。 | `./hack/chain_v2_init.sh` |
+| `hack/chain_v2_gen_node.sh <N>` | v2 测试链追加节点：以 `cache/node0` 的 genesis 为创世，在 `cache/node<N>/token_chain_data` 生成独立 node/validator 密钥（genesis 后置覆盖，保证三节点字节一致）。N=0 会拒绝。⚠️ 覆盖该节点同名 genesis/密钥文件。 | `./hack/chain_v2_gen_node.sh 1`；`./hack/chain_v2_gen_node.sh 2` |
 
 ### 节点部署与运行
 
 | 脚本 | 用途 | 用法 |
 |------|------|------|
-| `hack/node0-run.sh` | 本地 node0 全量部署（原生 systemd 流程）：ego 编译 + 签名 `dsecret`，写入 `tee-node0.service` 的 systemd drop-in（自动重启、跳过重建、SGX 验证地址、日志 token、通知），然后重启服务。⚠️ 2026-12-13 起 node0 已改用 `node0-deploy-docker.sh` 的 Docker 镜像实例运行（新编译二进制曾崩溃循环 status=2），本脚本保留作原生流程参考。⚠️ 覆盖已部署二进制与 systemd 配置并重启本地节点，需 `sudo`；需已存在 `tee-node0.service`。 | `./hack/node0-run.sh`；`TAIL=1 ./hack/node0-run.sh`（跟随日志） |
-| `hack/node0-deploy-docker.sh` | 以预构建镜像部署 node0 Docker 实例（默认 `wetee/tee-provider:2026-11-17-08_27`，`IMAGE=` 可覆盖），**不编译/签名新二进制**：先停止并禁用旧 `tee-node0.service`（否则开机抢占 30116-30118 端口与 `wetee/LOCK`），再幂等重建容器 `tee-provider-0`（挂载 `/srv/token_node0/token_chain_data` → `/token_chain_data`，端口 30116/30117/30118，`OE_SIMULATION=1`，SVS/LOG_API_TOKEN/NOTIFY/RELAY 等环境变量同 node0-run.sh 的 drop-in；`LOG_API_TOKEN` 默认沿用原 drop-in 值以保持 tee-node-monitor 兼容）。镜像必须本地已存在，缺失直接报错不自动构建。⚠️ 停/禁旧服务需 `sudo`（凭据未缓存时会提示输入密码）。回退：`docker rm -f tee-provider-0 && sudo systemctl enable --now tee-node0.service`。 | `bash hack/node0-deploy-docker.sh`；`TAIL=1 bash hack/node0-deploy-docker.sh`；`IMAGE=wetee/tee-provider:<tag> bash hack/node0-deploy-docker.sh` |
-| `hack/node1-deploy-to-test.sh [命令]` | 本地 ego 编译 + 签名后，`rsync --delete` 构建产物到 `computefluxtest:/srv/token_node1/build/`，安装/更新远端 `dsecret-node1.service` 与 `sgx-verify-service.service` 并重启；命令默认 `deploy`，另有 `logs`/`status`/`restart`/`stop`/`enable`/`disable`。⚠️ 覆盖远端二进制/unit 并重启远程节点。 | `./hack/node1-deploy-to-test.sh`；`TAIL=1 ./hack/node1-deploy-to-test.sh deploy`；`./hack/node1-deploy-to-test.sh status` |
-| `hack/node1-copy-to-test.sh` | 把本地 `/srv/token_node1/token_chain_data/` 同步到 `computefluxtest` 同路径：先备份远端 `config/p2p_node_key.sealed` 与 `config/validator_dkg_key.sealed`，删除远端 `BFT`/`data`/`config`/`wetee`，`rsync` 后恢复 sealed 私钥。⚠️ 清空远端链数据与配置，不可逆（sealed 私钥除外）。 | `./hack/node1-copy-to-test.sh` |
-| `hack/node2-deploy-docker.sh` | 读取 `hack/.version`，以 Docker 启动 node2 容器 `tee-provider-2`（端口 30136/30137/30138，挂载 `/srv/token_node2/token_chain_data`，SGX 模拟模式）。⚠️ 先 `docker rm -f tee-provider-2` 删除旧容器。 | `./hack/node2-deploy-docker.sh` |
-| `cache/node-v2-deploy-docker.sh` | v2 本地三节点（Docker，OE_SIMULATION）：数据目录 `cache/node{0,1,2}/token_chain_data`，容器 `tee-provider-v2-{0,1,2}`，端口 node0=30150/51/52、node1=30153/54/55、node2=30156/57/58（可 `BASE_P2P_PORT` 覆盖）；镜像取 `hack/.version`。`--fresh` 先清空三节点链数据/密钥 seal 并转调同目录的 `chain_v2_init.sh` + `chain_v2_gen_node.sh` 重新初始化（需 cometbft 在 PATH）。⚠️ `--fresh` 清空 v2 链数据不可逆；⚠️ 多 validator 需先收齐各节点 pub_key 写进 genesis；节点间发现依赖主链 boot peers 或手工写 persistent_peers。⚠️ v2 相关脚本在 `cache/`，而 `.gitignore`  ignore 了 `cache/`，脚本**不入库**（需单独备份；工具 `tools/reset-node-state` 入库）。 | `./cache/node-v2-deploy-docker.sh`；`./cache/node-v2-deploy-docker.sh 0 1`；`./cache/node-v2-deploy-docker.sh all --fresh`；`./cache/node-v2-deploy-docker.sh 0 --logs` |
-| `hack/node0-deploy.sh` | 旧 k8s 部署：用 `hack/.version` + `envsubst` 渲染 `hack/k8s-temp.yaml` 为 `hack/k8s.yaml`，删除并重建 `worker-addon` 命名空间的 `dsecret-0` Deployment/Service。⚠️ 删除重建工作负载；k3s 已废弃，需可用 kubeconfig。 | `./hack/node0-deploy.sh` |
-| `hack/node1-deploy.sh` | 旧 k8s 部署：同上，部署 `tee-provider-1`（端口 30126/30127/30128）到 `worker-addon`。⚠️ 删除重建工作负载。 | `./hack/node1-deploy.sh` |
-| `hack/node2-deploy.sh` | 旧 k8s 部署：同上，部署 `tee-provider-2`（端口 30136/30137/30138）到 `worker-addon`。⚠️ 删除重建工作负载。 | `./hack/node2-deploy.sh` |
+| `hack/node-v2-deploy-docker.sh` | v2 本地三节点（Docker，硬件 SGX）：数据目录 `cache/node{0,1,2}/token_chain_data`，容器 `tee-provider-v2-{0,1,2}`，端口 node0=30150/51/52 + local_tunnel 19000、node1=30153/54/55、node2=30156/57/58（可 `BASE_P2P_PORT` / `LOCAL_TUNNEL_PORT` 覆盖）；镜像取 `hack/.version`。`--fresh` 先清空三节点链数据/密钥 seal 并调用同目录的 `hack/chain_v2_init.sh` + `hack/chain_v2_gen_node.sh` 重新初始化（需 cometbft 在 PATH）。⚠️ `--fresh` 清空 v2 链数据不可逆；⚠️ 多 validator 需先收齐各节点 pub_key 写进 genesis；节点间发现依赖主链 boot peers 或手工写 persistent_peers。 | `./hack/node-v2-deploy-docker.sh`；`./hack/node-v2-deploy-docker.sh 0 1`；`./hack/node-v2-deploy-docker.sh all --fresh`；`./hack/node-v2-deploy-docker.sh 0 --logs` |
+| `hack/node-v2-run.sh [节点...] [--no-build]` | 重新编译 + 签名 + 构建镜像（`hack/build.sh`）并重启指定 v2 节点容器（默认 node0），随后跟随日志；`--no-build` 用当前 `hack/.version` 镜像。node0 默认发布 `19000` local_tunnel。⚠️ 覆盖容器并重启节点；Ctrl-C 只退出日志跟随。 | `./hack/node-v2-run.sh`；`./hack/node-v2-run.sh 1 --no-build`；`./hack/node-v2-run.sh all` |
+| `hack/node-v2-stop.sh [节点...]` | 停止 `tee-provider-v2-*` 容器（只 stop，不删除容器、不动数据）。 | `./hack/node-v2-stop.sh`；`./hack/node-v2-stop.sh 0 1` |
 | `hack/sgx-verify-service-deploy.sh` | 编译 `sgx-verify-service`（cgo 链接 `/opt/ego` 的 `liboehostverify`），安装到 `/usr/local/bin`，写 systemd 单元并以 `0.0.0.0:8004` 启动，健康检查并确认日志含 `verifier=eclient`。⚠️ 覆盖系统二进制/unit 并重启服务，需 `sudo`。 | `./hack/sgx-verify-service-deploy.sh` |
 
 ### genesis 与运行时
 
 | 脚本 | 用途 | 用法 |
 |------|------|------|
-| `hack/update-genesis-eth.sh [选项] [ETH地址...]` | 用 `ext/eth2uniaddr` 把 ETH 地址转成 UniAddr，写入节点 genesis 的 `app_state.sudo`；多地址时**只取第一个**。⚠️ 直接修改默认三节点 `/srv/token_node{0,1,2}/token_chain_data/config/genesis.json`，需重启链。 | `./hack/update-genesis-eth.sh 0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B`；`./hack/update-genesis-eth.sh --addresses addrs.txt --nodes /srv/token_node0 /srv/token_node1` |
-| `hack/update-genesis-validator.sh <ADDRESS> <PUBKEY> [选项]` | 把 validator 写入节点 genesis 的 `validators` 数组；`--power` 默认 10、`--name` 默认空，`-n/--nodes` 指定节点目录（默认三节点）。⚠️ 会用单个条目**整体替换** `validators`，且 `--power` 以字符串写入（CometBFT 标准字段为数字）；改前备份，改后重启链。 | `./hack/update-genesis-validator.sh 79F5D697DB70EA1C76A5C1ED988A8A3D033535D7 XiBiWNpiWaxoFSGHdXeQIR9uzqK1QNZd0pGhMQJofRw=`；`./hack/update-genesis-validator.sh --power 10 --name node0 79F5D697DB70EA1C76A5C1ED988A8A3D033535D7 XiBiWNpiWaxoFSGHdXeQIR9uzqK1QNZd0pGhMQJofRw=` |
-| `hack/update-genesis-wasm.sh [节点目录...]` | 用 TinyGo 编译 `tee-chain/runtime/wasm/runtime/runtime.wasm`，base64 写入各节点 genesis 的 `app_state.runtime.wasm`，并把 `runtime.wasm`/`.gz` 复制到节点数据目录。⚠️ 覆盖 genesis 与数据目录，默认三节点，改后需重启链。 | `./hack/update-genesis-wasm.sh`；`./hack/update-genesis-wasm.sh /srv/token_node0` |
-| `hack/update_runtime.sh [选项]` | 通过 GraphQL 提交 `gov.RuntimeUpgrade`：编译 `ext/runtimeupgrade`，默认先编译 WASM，读取 `NativeVersion` 校验版本，上传 `runtime.wasm.gz` 并等终态；选项 `--no-build`、`--wasm`、`--version-src`、`--gql`、`--desc`、`--no-wait`。⚠️ 链上运行时升级，影响全链且需 sudo 助记词。 | `SUDO_MNEMONIC="word1 word2 ... word12" ./hack/update_runtime.sh --gql https://localhost:30115`；`./hack/update_runtime.sh --no-build --wasm tee-chain/runtime/wasm/runtime/runtime.wasm.gz` |
+| `hack/update-genesis-eth.sh [选项] [ETH地址...]` | 用 `ext/eth2uniaddr` 把 ETH 地址转成 UniAddr，写入节点 genesis 的 `app_state.sudo`；多地址时**只取第一个**。⚠️ 直接修改默认三节点 `cache/node{0,1,2}/token_chain_data/config/genesis.json`，需重启链。 | `./hack/update-genesis-eth.sh 0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B`；`./hack/update-genesis-eth.sh --addresses addrs.txt --nodes cache/node0 cache/node1` |
+| `hack/update-genesis-validator.sh <ADDRESS> <PUBKEY> [选项]` | 把 validator 写入节点 genesis 的 `validators` 数组；`--power` 默认 10、`--name` 默认空，`-n/--nodes` 指定节点目录（默认三节点 `cache/node{0,1,2}`）。⚠️ 会用单个条目**整体替换** `validators`，且 `--power` 以字符串写入（CometBFT 标准字段为数字）；改前备份，改后重启链。 | `./hack/update-genesis-validator.sh 79F5D697DB70EA1C76A5C1ED988A8A3D033535D7 XiBiWNpiWaxoFSGHdXeQIR9uzqK1QNZd0pGhMQJofRw=`；`./hack/update-genesis-validator.sh --power 10 --name node0 79F5D697DB70EA1C76A5C1ED988A8A3D033535D7 XiBiWNpiWaxoFSGHdXeQIR9uzqK1QNZd0pGhMQJofRw=` |
+| `hack/update-genesis-wasm.sh [节点目录...]` | 用 TinyGo 编译 `tee-chain/runtime/wasm/runtime/runtime.wasm`，base64 写入各节点 genesis 的 `app_state.runtime.wasm`，并把 `runtime.wasm`/`.gz` 复制到节点数据目录。⚠️ 覆盖 genesis 与数据目录，默认三节点 `cache/node{0,1,2}`，改后需重启链。 | `./hack/update-genesis-wasm.sh`；`./hack/update-genesis-wasm.sh cache/node0` |
+| `hack/update-runtime-wasm.sh [选项]` | 升级本地 v2 测试链 runtime wasm：编译 `ext/runtimeupgrade` 与 WASM（可用 `--no-build` 跳过），读取 `NativeVersion` 校验版本，经 GraphQL 提交 `gov.RuntimeUpgrade` 并等终态；默认 GQL `http://localhost:30152`（本地 node0）；选项 `--wasm`、`--version-src`、`--gql`、`--desc`、`--no-wait`。⚠️ 只用于本地 v2 测试链，`SUDO_MNEMONIC` 从 `cache/.env` 或环境变量读取，不读 `hack/.env`。 | `SUDO_MNEMONIC="word1 word2 ... word12" ./hack/update-runtime-wasm.sh`；`./hack/update-runtime-wasm.sh --no-build --wasm tee-chain/runtime/wasm/runtime/runtime.wasm.gz` |
 
 ### EVM 合约
 
@@ -124,17 +116,15 @@ OE_SIMULATION=1 ego run ./hack/build/dsecret
 
 | 脚本 | 用途 | 用法 |
 |------|------|------|
-| `hack/clear.sh` | 重置本地三节点链数据：删除 `/srv/token_node{0,1,2}/token_chain_data/{BFT,wetee,data/cs.wal}`，重写 `priv_validator_state.json`（height 0 / round 0 / step 3）。⚠️ 彻底清空链状态且不可恢复；写 `/srv` 需权限。 | `sudo ./hack/clear.sh` |
-| `cache/reset-node-state.sh` | v2 本地链单节点重同步（**保留节点本地数据**）：停 `tee-provider-v2-N` → 删 `BFT/`、重建 `data/`（验证者状态归零）→ 用 `tools/reset-node-state` 只清 `wetee/` 中的共识状态（`_contract_*` + `_trie_v1_*` + `_appstate`，由区块回放确定性重建）；**保留 `config/` 密钥与 DKG 份额、random_shares、web3auth、G_*、PersistChan 等节点本地数据**。重启后节点重新 InitChain 并从高度 1 回放全部区块（cometbft 无块裁剪）。适用于节点状态与网络分叉（如混版部署导致 AppHash 不一致）的修复。⚠️ 共识状态不可恢复；需先停容器（脚本自动停）；数据属 root 时需 sudo。与 `clean-token-chain-data.sh` 的区别：后者连 DKG 状态一起删（除 config/ 外全清）。 | `bash cache/reset-node-state.sh 0`；`bash cache/reset-node-state.sh --dry-run`；`bash cache/reset-node-state.sh --yes 0 1` |
-| `hack/clean-k3s.sh` | 清理本机废弃 k3s：停止/禁用 `k3s`、`k3s-ui`，kill shim/containerd 残留进程，备份 `/var/lib/rancher/k3s`、`/etc/rancher/k3s`、kubeconfig 和 unit 为 `.bak`，删除 `/run/k3s`；不删除节点链数据。⚠️ 会停止全部 k3s 容器并禁用 k3s，需 root（备份可恢复）。 | `sudo bash hack/clean-k3s.sh` |
+| `hack/clean-token-chain-data.sh [选项]` | 清理并重置 v2 本地链节点数据 `cache/node<N>/token_chain_data`：保留 `config/`（sealed keys），用 `cache/genesis-v2.json` 覆盖恢复 `config/genesis.json`，删除其余内容并重建 `data/priv_validator_state.json`（height 0）；默认先停 `tee-provider-v2-N`。⚠️ 除 `config/` 外数据不可恢复；`cache/genesis-v2.json` 的 validators 必须与各节点 sealed key 对应。 | `bash hack/clean-token-chain-data.sh`；`bash hack/clean-token-chain-data.sh --yes`；`bash hack/clean-token-chain-data.sh --dry-run`；`bash hack/clean-token-chain-data.sh 0 1` |
+| `hack/reset-node-state.sh` | v2 本地链单节点重同步（**保留节点本地数据**）：停 `tee-provider-v2-N` → 删 `BFT/`、重建 `data/`（验证者状态归零）→ 用 `tools/reset-node-state` 只清 `wetee/` 中的共识状态（`_contract_*` + `_trie_v1_*` + `_appstate`，由区块回放确定性重建）；**保留 `config/` 密钥与 DKG 份额、random_shares、web3auth、G_*、PersistChan 等节点本地数据**。重启后节点重新 InitChain 并从高度 1 回放全部区块（cometbft 无块裁剪）。适用于节点状态与网络分叉（如混版部署导致 AppHash 不一致）的修复。⚠️ 共识状态不可恢复；需先停容器（脚本自动停）；数据属 root 时需 sudo。与 `clean-token-chain-data.sh` 的区别：后者连 DKG 状态一起删（除 config/ 外全清）。 | `bash hack/reset-node-state.sh 0`；`bash hack/reset-node-state.sh --dry-run`；`bash hack/reset-node-state.sh --yes 0 1` |
+| `hack/transplant-node-state.sh <dst> <src>` | 状态移植：把 src 节点的共识状态 + `BFT/` 移植到 dst（保留 dst 的 config/ 密钥、DKG 份额等节点本地数据），用于跳过不可回放的 genesis-resync；备份 src 到 `cache/node<src>/backup_transplant_<ts>/`，停 dst/src 容器，移植后重建 dst 的 `data/`。⚠️ 需 root；src/dst 必须同镜像、src 高度需 >= dst。 | `bash hack/transplant-node-state.sh 0 1` |
 
 **依赖与常见坑**
-- `build.sh` / `prebuild.sh` / `node0-run.sh` / `node1-deploy-to-test.sh` 需要 ego 工具链；`prebuild.sh` 固定 `/opt/ego/bin/ego-go`。ego-go 必须用独立 `GOCACHE`（`$HOME/.cache/ego-go-build`），但 `node0-run.sh` 裸调 `ego-go build` 未设置，与 `build.sh` 不一致。
-- `node0-deploy.sh` / `node1-deploy.sh` / `node2-deploy.sh` 是 **k8s 旧链路**，依赖 `hack/.version`、`envsubst`、`kubectl` 与 `worker-addon` 命名空间；`clean-k3s.sh` 已注明 k3s 废弃，当前 node0 用 Docker 镜像实例（`node0-deploy-docker.sh`，预构建镜像、不编译）、node2 用 docker（`node2-deploy-docker.sh`，镜像取 `hack/.version`）。
-- `node1-copy-to-test.sh` / `node1-deploy-to-test.sh` 硬编码远端 `computefluxtest`，需免密 SSH + `rsync`；后者还需要远端免密 `sudo`。远端服务 GQL 端口为 `443`。
-- `node0-run.sh` 依赖已存在的 `tee-node0.service`，并会覆盖其 drop-in；`SVS_HOST` 默认 `xiaobai.asyou.me`，`LOG_API_TOKEN` 未显式设置时每次随机生成（监控侧需同步），`TAIL=1` 才会跟随日志。
-- genesis 脚本默认改 `/srv/token_node0`、`/srv/token_node1`、`/srv/token_node2`，只改文件不重启链；`update-genesis-validator.sh` 整体替换 `validators` 且 `power` 以字符串写入，用前备份并核对；`update-genesis-eth.sh` 多地址只写第一个。
-- `update_runtime.sh` 的 `SUDO_MNEMONIC` 是 sudo 账户助记词（敏感，建议放 `hack/.env` 并 `chmod 600`）；还支持 `TEE_NODE_GQL`、`SKIP_TX_SIZE_CHECK=1`、`ENV_FILE`。WASM 超过 900000 字节会二次确认。
+- `build.sh` / `prebuild.sh` / `node-v2-run.sh` 需要 ego 工具链；`prebuild.sh` 固定 `/opt/ego/bin/ego-go`。ego-go 必须用独立 `GOCACHE`（`$HOME/.cache/ego-go-build`），`node-v2-run.sh` 默认调用 `hack/build.sh`。
+- v2 节点数据目录为 `cache/node{0,1,2}/token_chain_data`，`cache/` 被 `.gitignore` 忽略；`node-v2-deploy-docker.sh` / `node-v2-run.sh` 镜像取 `hack/.version`，node0 额外发布 `19000`（local_tunnel，proxy-agent 目标 `127.0.0.1:19000`）。
+- genesis 脚本默认改 `cache/node0`、`cache/node1`、`cache/node2`（每个节点目录下 `token_chain_data/config/genesis.json`），只改文件不重启链；`update-genesis-validator.sh` 整体替换 `validators` 且 `power` 以字符串写入，用前备份并核对；`update-genesis-eth.sh` 多地址只写第一个。
+- `update-runtime-wasm.sh` 的 `SUDO_MNEMONIC` 是 sudo 账户助记词（敏感，建议放 `cache/.env` 并 `chmod 600`），脚本不读 `hack/.env`；还支持 `TEE_NODE_GQL`、`SKIP_TX_SIZE_CHECK=1`、`ENV_FILE`。WASM 超过 900000 字节会二次确认。
 - `hack/evm/contract.sh` 期望 `apps/tee-node/contract/`，`hack/evm/deploy_subnet_token.sh` 期望仓库根 `contract/`——当前仓库均无此目录，直接运行会在 `cd` 处失败；另需 `npx hardhat`、`abigen`、`python3`、`go` 与合约 `.env`。
 - `gen_codec.sh` 文件头写的是 `generate_codec.sh`，实际文件名是 `gen_codec.sh`；报错提示的模块列表漏了 `c2c`（`c2c` 实际可用）。`gen_tx_proto.sh` 末尾复制到 `apps/libos-entry/model/`，当前仓库无 `apps/libos-entry`，该步会失败。
 - `tools/ink-abi-ts-gen/gen.sh` 会先 `cd` 到自身目录，ABI 与输出路径都按该目录解析，需要用 `../../tee-chain/abis/...` 这类相对生成器目录的路径。
@@ -146,7 +136,7 @@ OE_SIMULATION=1 ego run ./hack/build/dsecret
 完整范例：`tee-chain/runtime/module/gov/migrations/v33.go` + `v33_test.go`（`RechargeRecord` 增加 `ChainID`/`Nonce` 跨链凭据）。
 
 ### 触发链路
-1. `hack/update_runtime.sh` 编译 WASM、读取 `tee-chain/runtime/module/call.go` 的 `NativeVersion`，经 GraphQL 提交 `gov.RuntimeUpgrade`。
+1. `hack/update-runtime-wasm.sh` 编译 WASM、读取 `tee-chain/runtime/module/call.go` 的 `NativeVersion`，经 GraphQL 提交 `gov.RuntimeUpgrade`。
 2. `GovMutation.RuntimeUpgrade` 校验 `version == 链上 current + 1`，写 `runtime_meta_<v>` / `runtime_version` / `runtime_at_height_<height>`。
 3. `tee-chain/tx_finalize.go` 的 `FinalizeTx` 末尾比较 `GetCurrentRuntimeVersion` 与 `app.state.RuntimeVersion`；变化时刷新 WASM 缓存，并以 **dkgPub 系统账户** 调用 `gov.migration(newVersion)`。
 4. `GovMutation.Migration` 要求 `CallbySystem()`（dkgPub 发起即满足），转调 `migrations.Migration(newVersion, api)`，由 `migrations/mod.go` 按版本号分派到 `V<N>`。
@@ -199,7 +189,7 @@ OE_SIMULATION=1 ego run ./hack/build/dsecret
 
 **7. 本地校验**：`go vet ./...` / `go test ./...`。依赖 `ego/eclient` 的包在缺 OE 头文件的环境里会编译失败，属环境问题。
 
-**8. 升级**：三个节点先升级到同一二进制（版本/编码必须一致）→ `SUDO_MNEMONIC=... ./hack/update_runtime.sh --gql <GQL>`（默认重编 WASM，版本取自 `NativeVersion`）。版本必须等于链上当前版本 +1；链上版本查 `gov.RuntimeVersion`。升级工具（`ext/runtimeupgrade`，本地 v2 链用 `cache/update-runtime-wasm.sh`）会：① 上传前校验工作区与 `module/contract_version_pin.json`（NativeVersion + 源码 sha256 指纹，`pkg/util/contractver.go`）一致，不一致拒绝上传；② 把源码指纹写入升级交易 `CodeHash` 字段（链上 `runtime_meta_<v>`），wasm 字节 sha256 追加到 desc；③ 交易落块后回读 `runtime_meta` 比对 CodeHash，不一致非零退出。
+**8. 升级**：三个节点先升级到同一二进制（版本/编码必须一致）→ `SUDO_MNEMONIC=... ./hack/update-runtime-wasm.sh --gql <GQL>`（默认重编 WASM，版本取自 `NativeVersion`）。版本必须等于链上当前版本 +1；链上版本查 `gov.RuntimeVersion`。升级工具（`ext/runtimeupgrade`）会：① 上传前校验工作区与 `module/contract_version_pin.json`（NativeVersion + 源码 sha256 指纹，`pkg/util/contractver.go`）一致，不一致拒绝上传；② 把源码指纹写入升级交易 `CodeHash` 字段（链上 `runtime_meta_<v>`），wasm 字节 sha256 追加到 desc；③ 交易落块后回读 `runtime_meta` 比对 CodeHash，不一致非零退出。
 
 **9. 验证**：日志 `FinalizeTx migration success`、`[V<N>] ... total/migrated`；抽查合约查询（`contractDryRun` / `contractCall`）；出现 `skip undecodable` 要立即排查。
 

@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
-# update_runtime.sh — 通过 GraphQL 提交 gov.RuntimeUpgrade 交易到 TEE 链。
+# hack/update-runtime-wasm.sh — 升级本地 v2 测试链（cache/node{0,1,2}）的 runtime wasm。
+#
+# 自带完整流程（编译 ext/runtimeupgrade 工具 →
+# 编译 WASM → 校验 → 经 GQL 提交 gov.RuntimeUpgrade → 等终态）。默认 GQL 指向本地 node0
+# （http://localhost:30152，cache 节点无 SSL 走 http）。升级经共识传播到全部三节点，
+# 无需逐节点操作、无需重启容器。
 #
 # 用法:
-#   hack/update_runtime.sh [--no-build] [--gql URL] [--version-src PATH] \
-#                          [--wasm PATH] [--desc TEXT] [--no-wait]
+#   ./hack/update-runtime-wasm.sh [--no-build] [--gql URL] [--version-src PATH]
+#                                  [--wasm PATH] [--desc TEXT] [--no-wait]
 #
-# 默认上传 runtime.wasm.gz（链端 engine.go:decompressWasm 按 magic 自动解压），
-# 比 .wasm 体积约小一半，绕开 CometBFT 默认 max_tx_bytes=1MB 限制。
-# --wasm foo.wasm 时若存在 foo.wasm.gz 会自动改用 gz 版本。
+#   ./hack/update-runtime-wasm.sh              # 编译 WASM 并升级到 node0
+#   ./hack/update-runtime-wasm.sh --no-build   # 跳过编译，用现有 runtime.wasm.gz
+#   ./hack/update-runtime-wasm.sh --gql URL    # 指定其它 GQL 端点
+#   ./hack/update-runtime-wasm.sh --wasm PATH  # 指定 wasm（旁边有 .gz 会自动改用 gz）
+#   SUDO_MNEMONIC="w1 ... w12" ./hack/update-runtime-wasm.sh
 #
+# 默认上传 runtime.wasm.gz（链端 engine.go:decompressWasm 按 magic 自动解压），比 .wasm
+# 体积约小一半，绕开 CometBFT 默认 max_tx_bytes=1MB 限制。
 # version 从 tee-chain/runtime/module/call.go 的 const NativeVersion 读。
 #
 # 代码指纹（与 pkg/util/contractver.go 钉扎同一套 sha256）：
@@ -19,23 +28,10 @@
 #     所传 wasm 字节的 sha256 追加到 desc；
 #   - 成功后：回读链上 runtime_meta 比对 CodeHash，不一致非零退出。
 #
-# 工作流（先编译后上传）:
-#   1. 编译 ext/runtimeupgrade Go 工具（先编译，fail-fast）
-#   2. 编译 runtime.wasm（默认；--no-build 跳过）
-#   3. 校验参数 + wasm 文件（>900KB gz 体积预警；链上加载时自动解压）
-#   4. 上传（运行工具签名 + GQL contractCall mutation），等终态
-#
-# 配置来源（高→低优先级）:
-#   1. 真实环境变量  SUDO_MNEMONIC / TEE_NODE_GQL
-#   2. .env 文件     hack/.env  （或 $ENV_FILE / ./.env / ~/.tee-node.env）
-#   3. 命令行参数   --version-src / --wasm / --desc / --gql / ...
-#   4. 脚本默认值
-#
-# ⚠️ 安全提示 ⚠️
-#   - SUDO_MNEMONIC 是 sudo 账户私钥种子，拥有全链 sudo 权限
-#   - 推荐用 hack/.env（chmod 600）保存，不要直接 export 到 shell history
-#   - 模板见 hack/.env.example
-#   - 提交走 GQL /gql（不是 CometBFT RPC），所以 --gql 是必须的
+# ⚠️ SUDO_MNEMONIC 是 sudo 账户私钥种子，拥有全链 sudo 权限；只放 cache/.env（chmod 600，
+#    模板见 cache/.env.example）。本脚本**不读取 hack/.env**——那是主链配置，
+#    曾因回退加载把升级交易误提交到主链（invalid version）。
+# ⚠️ 提交走 GQL /gql（不是 CometBFT RPC），所以 --gql 必须有值（默认 cache node0 http://localhost:30152）。
 
 set -euo pipefail
 
@@ -44,22 +40,15 @@ _SAVED_SUDO_MNEMONIC="${SUDO_MNEMONIC:-}"
 _SAVED_TEE_NODE_GQL="${TEE_NODE_GQL:-}"
 _SAVED_SKIP_TX_SIZE_CHECK="${SKIP_TX_SIZE_CHECK:-}"
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"          # hack/
+PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"          # 项目根
+CACHE_DIR="$PROJECT_DIR/cache"                       # 本地 v2 节点数据/配置
 
 load_env_file() {
     local env_file="${ENV_FILE:-}"
     if [[ -z "$env_file" ]]; then
-        for candidate in \
-            "$SCRIPT_DIR/.env" \
-            "$PROJECT_DIR/.env" \
-            "$PWD/.env" \
-            "$HOME/.tee-node.env"; do
-            if [[ -f "$candidate" ]]; then
-                env_file="$candidate"
-                break
-            fi
-        done
+        # 只认 cache/.env：本脚本专用于本地 v2 测试链，绝不回退到 hack/.env（主链配置）。
+        env_file="$CACHE_DIR/.env"
     fi
     if [[ -n "$env_file" && -f "$env_file" ]]; then
         set -a
@@ -67,6 +56,8 @@ load_env_file() {
         . "$env_file"
         set +a
         echo "loaded env: $env_file (chmod 600 required)"
+    else
+        echo "NOTE: $env_file 不存在，使用默认值（GQL=http://localhost:30152），SUDO_MNEMONIC 需另行提供"
     fi
 }
 
@@ -79,7 +70,6 @@ unset _SAVED_SUDO_MNEMONIC _SAVED_TEE_NODE_GQL _SAVED_SKIP_TX_SIZE_CHECK
 
 WASM_DIR="$PROJECT_DIR/tee-chain/runtime/wasm/runtime"
 MODULE_DIR="$PROJECT_DIR/tee-chain/runtime/module"
-RUNTIME_TOOL_DIR="$PROJECT_DIR/ext/runtimeupgrade"
 
 # ── 必填校验（趁早） ─────────────────────────────────────
 if [[ -z "${SUDO_MNEMONIC:-}" ]]; then
@@ -87,14 +77,15 @@ if [[ -z "${SUDO_MNEMONIC:-}" ]]; then
 ERROR: SUDO_MNEMONIC not set.
 
   配置方式（任选其一）:
-    a) hack/.env         (推荐，chmod 600，模板见 hack/.env.example)
+    a) cache/.env        (推荐，chmod 600，模板见 cache/.env.example)
+       TEE_NODE_GQL=http://localhost:30152
        SUDO_MNEMONIC="word1 word2 ... word12"
 
     b) 当前 shell export:
        export SUDO_MNEMONIC="word1 word2 ... word12"
 
     c) 单次运行:
-       SUDO_MNEMONIC="..." hack/update_runtime.sh   # version 自动从源码读
+       SUDO_MNEMONIC="..." ./hack/update-runtime-wasm.sh
 EOF
     exit 1
 fi
@@ -103,7 +94,7 @@ fi
 BUILD=true  # 默认编译 WASM；传 --no-build 跳过
 WASM_PATH=""
 VERSION_SRC="$PROJECT_DIR/tee-chain/runtime/module/call.go"
-GQL_URL="${TEE_NODE_GQL:-https://localhost:30115}"
+GQL_URL="${TEE_NODE_GQL:-http://localhost:30152}"   # cache node0 GQL（无 SSL → http）
 DESC=""
 WAIT=true
 
@@ -116,7 +107,7 @@ while [[ $# -gt 0 ]]; do
         --desc)        DESC="$2"; shift 2 ;;
         --no-wait)     WAIT=false; shift ;;
         -h|--help)
-            sed -n '2,16p' "$0"
+            sed -n '2,26p' "$0"
             exit 0
             ;;
         *)
@@ -125,6 +116,20 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+# ── 防误提交：GQL 必须指向本地 cache 链 ───────────────────
+# 本脚本只应升级本地 v2 测试链（node0 GQL :30152，http）。非本地地址（如主链
+# https://xiaobai.asyou.me:30118）需显式确认，防止再次把交易提交到错误的链。
+case "$GQL_URL" in
+    http://localhost*|http://127.0.0.1*) ;;
+    *)
+        echo ""
+        echo "WARN: GQL $GQL_URL 不是本地 cache 链（默认 http://localhost:30152）" >&2
+        echo "      确认这是 v2 测试链再继续（其它地址请改 cache/.env 或 --gql）" >&2
+        read -r -p "继续提交? [y/N] " ans
+        [[ "$ans" =~ ^[Yy]$ ]] || { echo "aborted"; exit 2; }
+        ;;
+esac
 
 # ── 1. 先编译（Go 工具）── fail-fast ───────────────────────
 echo "=========================================="
@@ -158,21 +163,17 @@ echo "=========================================="
 
 # 默认 WASM 路径：build.sh 已同时产出 runtime.wasm 和 runtime.wasm.gz (gzip -9)。
 # 链端 gov.RuntimeUpgrade 直接存原字节、engine.go:decompressWasm 按 magic 自动解压，
-# 所以传 .gz 上去 tx 体积直接减半，不影响链上加载。CodeHash 字段存的是源码指纹
-# （contractver sha256），所传 wasm 字节的 sha256 在 desc（wasmSha256=...）备查。
+# 所以传 .gz 上去 tx 体积直接减半，不影响链上加载。
 if [[ -z "$WASM_PATH" ]]; then
     WASM_PATH="$WASM_DIR/runtime.wasm.gz"
 fi
 if [[ ! -f "$WASM_PATH" ]]; then
-    echo "ERROR: wasm not found: $WASM_PATH (use --build to compile, or --wasm <path>)" >&2
+    echo "ERROR: wasm not found: $WASM_PATH (用 --no-build 跳过编译，或 --wasm <path>)" >&2
     exit 1
 fi
 
-# 贴心：用户显式传了 foo.wasm，但旁边有 foo.wasm.gz → 自动改用 gz 版本（半体积）。
-# 想强制用 raw 的话，传一个没有 .gz 兄弟的路径，或传目录外的任意文件名即可。
-if [[ "$WASM_PATH" == *.wasm && ! -f "$WASM_PATH.gz" ]]; then
-    : # no-op: 没兄弟就走原文件
-elif [[ "$WASM_PATH" == *.wasm && -f "$WASM_PATH.gz" ]]; then
+# 用户显式传了 foo.wasm，但旁边有 foo.wasm.gz → 自动改用 gz 版本（半体积）。
+if [[ "$WASM_PATH" == *.wasm && -f "$WASM_PATH.gz" ]]; then
     echo "auto: 发现 $WASM_PATH.gz，改用 gzip 版本（链端 engine.go:decompressWasm 自动解压）"
     WASM_PATH="$WASM_PATH.gz"
 fi
@@ -180,14 +181,12 @@ fi
 WASM_SIZE=$(stat -c%s "$WASM_PATH")
 echo "wasm: $WASM_PATH ($WASM_SIZE bytes)"
 
-# tx 大小预警：GQL 默认没有 body 限制（gin 默认 32MB），但链上 mempool 仍可能拒收大 tx。
-# 真要发 >1MB WASM 还得调 CometBFT max_tx_bytes + consensus max_block_size。
+# tx 大小预警：链上 mempool 可能拒收大 tx（CometBFT 默认 max_tx_bytes=1MB）。
 if (( WASM_SIZE > 900000 )); then
     echo ""
     echo "WARN: wasm is $WASM_SIZE bytes, encoded tx will be >1MB" >&2
     echo "      tee-chain CometBFT default max_tx_bytes=1MB → tx 可能被 mempool 拒收" >&2
     echo "      fix: tee-chain/mod.go rpcConf.MaxBodyBytes / consensusConf.MaxBlockSize" >&2
-    echo "      or:  split wasm upload (out of scope for this script)" >&2
     echo ""
     if [[ "${SKIP_TX_SIZE_CHECK:-}" != "1" ]]; then
         read -r -p "继续提交? [y/N] " ans
@@ -221,4 +220,4 @@ SUDO_MNEMONIC="$SUDO_MNEMONIC" "$TOOL_BIN" "${TOOL_ARGS[@]}"
 echo ""
 echo "Done. 交易执行状态可在以下方式查询："
 echo "  - GQL:  query { tx_detail(hash: \"<tx-hash>\") { success code } }"
-echo "  - 日志: journalctl -u tee-node0 -f | grep -E 'RuntimeUpgrade|runtime_upgrade'"
+echo "  - 日志: docker logs tee-provider-v2-0 2>&1 | grep -E 'RuntimeUpgrade|runtime_upgrade'"

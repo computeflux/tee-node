@@ -356,4 +356,4 @@ ReencryptProviderKeyViaP2P  timeout collecting provider key shares: 1 / 3
 
 ## 10. 部署说明
 
-本文描述的 failKeys 第二次机会(§3.3)与流式断连归因修复(§4.2)于 **2026-12-14** 落地。生产/测试容器若仍运行旧二进制,需重新构建部署(`./hack/build.sh` 或 v2 的 `cache/node-v2-deploy-docker.sh`)后生效。
+本文描述的 failKeys 第二次机会(§3.3)与流式断连归因修复(§4.2)于 **2026-12-14** 落地。生产/测试容器若仍运行旧二进制,需重新构建部署(`./hack/build.sh` 或 `hack/node-v2-deploy-docker.sh`)后生效。

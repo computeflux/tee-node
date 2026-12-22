@@ -93,7 +93,7 @@ entries := tr.Entries()               // 按 key 排序
 
 测试环境直接重新创世即可：
 
-1. 用新二进制重新生成 genesis（`hack/chain_init.sh` / `hack/chain_gen_node.sh`），
+1. 用新二进制重新生成 genesis（`hack/chain_v2_init.sh` / `hack/chain_v2_gen_node.sh`），
    所有节点使用同一个 genesis。
 2. 启动后 `InitChain` 写入的 genesis AppHash 就是状态根；之后每个区块的
    `AppHash` 都是执行后的状态根。

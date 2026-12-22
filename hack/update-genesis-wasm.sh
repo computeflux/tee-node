@@ -3,8 +3,8 @@ set -e
 
 # ── 编译最新 WASM + 更新创世文件 ──
 # 用法:
-#   ./scripts/update-genesis-wasm.sh              # 默认更新所有 /srv/token_node*
-#   ./scripts/update-genesis-wasm.sh /path/a /path/b   # 指定节点目录
+#   ./hack/update-genesis-wasm.sh              # 默认更新所有 cache/node*
+#   ./hack/update-genesis-wasm.sh /path/a /path/b   # 指定节点目录
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -12,7 +12,7 @@ RUNTIME_DIR="$PROJECT_DIR/tee-chain/runtime/wasm/runtime"
 
 # 节点目录列表
 if [ $# -eq 0 ]; then
-    NODES=(/srv/token_node0 /srv/token_node1 /srv/token_node2)
+    NODES=("$PROJECT_DIR/cache/node0" "$PROJECT_DIR/cache/node1" "$PROJECT_DIR/cache/node2")
 else
     NODES=("$@")
 fi
