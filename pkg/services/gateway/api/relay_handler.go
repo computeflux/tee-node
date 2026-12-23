@@ -37,6 +37,9 @@ func RegisterGatewayRoutes(r chi.Router) {
 	r.Route("/v1", func(r chi.Router) {
 		common(r)
 		r.Get("/models", HandleListModels)
+		r.Get("/models/*", HandleGetModel)    // 单模型查询（通配兼容含 / 的模型名）
+		r.Get("/props", HandleProps)          // llama.cpp 生态兼容（与 /props 同一只读处理器）
+		r.Post("/props", HandlePropsRejected) // 多租户：拒绝改全局默认参数
 		r.Group(func(r chi.Router) {
 			r.Use(TokenAuthMiddleware)
 			r.Group(func(r chi.Router) {
@@ -74,6 +77,13 @@ func RegisterGatewayRoutes(r chi.Router) {
 				r.Post("/v1/complete", HandleRelay)
 			})
 		})
+	})
+	// /props 别名：部分客户端把 base_url 配成域名根后直接拼 /props，
+	// 部分配成 https://域名/v1 再拼 /props —— 两个路径指向同一只读处理器。
+	r.Group(func(r chi.Router) {
+		common(r)
+		r.Get("/props", HandleProps)
+		r.Post("/props", HandlePropsRejected)
 	})
 }
 
@@ -611,16 +621,7 @@ func HandleListModels(w http.ResponseWriter, r *http.Request) {
 
 	models := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {
-		providerName := e.Provider.Name
-		if providerName == "" {
-			providerName = fmt.Sprintf("provider-%x", e.Provider.Owner)
-		}
-		models = append(models, map[string]any{
-			"id":       providerName + "/" + e.Model.Name,
-			"object":   "model",
-			"created":  e.Model.CreatedAt,
-			"owned_by": fmt.Sprintf("%x", e.Model.Owner.V),
-		})
+		models = append(models, buildModelObject(e))
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": models})
