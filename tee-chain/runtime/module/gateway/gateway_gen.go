@@ -543,7 +543,7 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 		}
 		return m.UpdateModelLimits(modelID, maxConcurrency, balance)
 	case [4]byte{0x10, 0x38, 0x5c, 0x60}:
-		if err := store.RequireArgLen(args, 9, "update_provider"); err != nil {
+		if err := store.RequireArgLen(args, 5, "update_provider"); err != nil {
 			return err
 		}
 		providerID, err := store.DecodeScaleArgBytes[uint64](args[0])
@@ -562,27 +562,11 @@ func (d GatewayMutation) ExecCall(call store.ContractCall) error {
 		if err != nil {
 			return fmt.Errorf("update_provider: description: %w", err)
 		}
-		modelIds, err := store.DecodeScaleArgBytes[[]uint64](args[4])
-		if err != nil {
-			return fmt.Errorf("update_provider: modelIds: %w", err)
-		}
-		region, err := store.DecodeScaleArgBytes[uint8](args[5])
+		region, err := store.DecodeScaleArgBytes[uint8](args[4])
 		if err != nil {
 			return fmt.Errorf("update_provider: region: %w", err)
 		}
-		feeRate, err := store.DecodeScaleArgBytes[uint32](args[6])
-		if err != nil {
-			return fmt.Errorf("update_provider: feeRate: %w", err)
-		}
-		priority, err := store.DecodeScaleArgBytes[uint32](args[7])
-		if err != nil {
-			return fmt.Errorf("update_provider: priority: %w", err)
-		}
-		uptimeSLA, err := store.DecodeScaleArgBytes[uint32](args[8])
-		if err != nil {
-			return fmt.Errorf("update_provider: uptimeSLA: %w", err)
-		}
-		return m.UpdateProvider(providerID, name, logoURL, description, modelIds, region, feeRate, priority, uptimeSLA)
+		return m.UpdateProvider(providerID, name, logoURL, description, region)
 	case [4]byte{0x49, 0x09, 0x4f, 0xbd}:
 		if err := store.RequireArgLen(args, 9, "update_route"); err != nil {
 			return err

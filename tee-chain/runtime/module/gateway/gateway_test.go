@@ -95,12 +95,39 @@ func TestGateway_UpdateProvider_Success(t *testing.T) {
 	provOpt, _ := q.GetProviderByOwner()
 	id, _ := provOpt.UnWrap()
 
-	err := m.UpdateProvider(id, "New Name", "", "", nil, 0, 0, 0, 0)
+	before, err := q.GetProvider(id)
+	require.NoError(t, err)
+
+	err = m.UpdateProvider(id, "New Name", "https://new-logo.png", "New Desc", RegionEurope)
 	require.NoError(t, err)
 
 	prov, err := q.GetProvider(id)
 	require.NoError(t, err)
 	assert.Equal(t, "New Name", prov.Name)
+	assert.Equal(t, "https://new-logo.png", prov.LogoURL)
+	assert.Equal(t, "New Desc", prov.Description)
+	assert.Equal(t, uint8(RegionEurope), prov.Region)
+	// 合约保护字段不受 UpdateProvider 影响
+	assert.Equal(t, before.ModelIds, prov.ModelIds)
+	assert.Equal(t, before.Deposit, prov.Deposit)
+	assert.Equal(t, before.FeeRate, prov.FeeRate)
+	assert.Equal(t, before.Priority, prov.Priority)
+	assert.Equal(t, before.UptimeSLA, prov.UptimeSLA)
+	assert.Equal(t, before.IsActive, prov.IsActive)
+}
+
+func TestGateway_UpdateProvider_NotOwner(t *testing.T) {
+	gw, rt := newTestGateway()
+	m := GatewayMutation{*gw}
+	q := GatewayQuery{*gw}
+
+	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
+	provOpt, _ := q.GetProviderByOwner()
+	id, _ := provOpt.UnWrap()
+
+	rt.Caller = store.UniAddr{T: 1, V: []byte{0x99}}
+	err := m.UpdateProvider(id, "New Name", "", "", 0)
+	assert.ErrorIs(t, err, ErrNotOwner)
 }
 
 func TestGateway_CreateProvider_ReservedName(t *testing.T) {
@@ -260,7 +287,7 @@ func TestGateway_UpdateProvider_ReservedName(t *testing.T) {
 	provOpt, _ := q.GetProviderByOwner()
 	id, _ := provOpt.UnWrap()
 
-	err := m.UpdateProvider(id, "Edge", "", "", nil, 0, 0, 0, 0)
+	err := m.UpdateProvider(id, "Edge", "", "", 0)
 	assert.ErrorContains(t, err, "route prefix")
 }
 
@@ -392,6 +419,80 @@ func TestGateway_GetModelByName(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, mi)
 	assert.Equal(t, "gpt-4", mi.Data.Name)
+}
+
+// TestGateway_DeleteModel_CleansAllReferences 完全删除模型应清理所有关联数据。
+func TestGateway_DeleteModel_CleansAllReferences(t *testing.T) {
+	gw, rt := newTestGateway()
+	m := GatewayMutation{*gw}
+	q := GatewayQuery{*gw}
+	s := GatewaySecret{*gw}
+
+	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 1, 1, 1, OpenAI, "", 0, 0, false, ""))
+
+	// 把模型加入路由（产生 routeApplications 记录并写入路由 ModelIds）
+	rt.System = true
+	routeRes := m.CreateRoute("MiningPool", MiningPoolRoute, 0, 10, 0, 10, 0, 10, false)
+	require.True(t, routeRes.IsOk())
+	routeID, err := routeRes.UnWrap()
+	require.NoError(t, err)
+	require.NoError(t, m.AdminAddModelToRoute(0, routeID))
+	rt.System = false
+
+	// 模拟价格越界挂起记录 + 已配置的加密 provider key
+	require.NoError(t, gw.routeSuspended.Set(rt.Txn, uint64(0), routeID))
+	require.NoError(t, m.PutProviderKey(EncryptedProviderKey{
+		ModelID: 0, ProviderID: 0, KeyID: 99, EncCmt: []byte{1}, EncScrt: [][]byte{{2}},
+	}))
+
+	// Owner 删除模型
+	require.NoError(t, m.DeleteModel(0))
+
+	model, err := q.GetModel(0)
+	require.NoError(t, err)
+	assert.Nil(t, model)
+
+	prov, err := q.GetProvider(0)
+	require.NoError(t, err)
+	assert.NotContains(t, prov.ModelIds, uint64(0))
+
+	route, err := q.GetRoute(routeID)
+	require.NoError(t, err)
+	assert.NotContains(t, route.ModelIds, uint64(0))
+
+	meta, err := gw.modelPriceMeta.Get(rt.Txn, 0)
+	require.NoError(t, err)
+	assert.Nil(t, meta)
+
+	suspended, err := gw.routeSuspended.Get(rt.Txn, 0)
+	require.NoError(t, err)
+	assert.Nil(t, suspended)
+
+	apps, err := q.ListRouteApplicationsByModel(0)
+	require.NoError(t, err)
+	assert.Empty(t, apps)
+
+	key, err := s.GetProviderKey(99)
+	require.NoError(t, err)
+	assert.Nil(t, key)
+}
+
+func TestGateway_DeleteModel_NotOwner(t *testing.T) {
+	gw, rt := newTestGateway()
+	m := GatewayMutation{*gw}
+	q := GatewayQuery{*gw}
+
+	seedProvider(t, gw, rt, "AI Corp", 200_000_000)
+	require.NoError(t, m.RegisterModel("gpt-4", "", ModalityText, 128000, 1, 1, 1, OpenAI, "", 0, 0, false, ""))
+
+	rt.Caller = store.UniAddr{T: 1, V: []byte{0x99}}
+	err := m.DeleteModel(0)
+	assert.ErrorIs(t, err, ErrNotOwner)
+
+	model, err := q.GetModel(0)
+	require.NoError(t, err)
+	assert.NotNil(t, model)
 }
 
 // ── API Key Tests ────────────────────────────────────────
