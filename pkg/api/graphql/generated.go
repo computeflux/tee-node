@@ -218,27 +218,30 @@ type ComplexityRoot struct {
 	}
 
 	Mutation struct {
-		CompleteRecovery   func(childComplexity int, recoveryToken string, passwordHash string) int
-		ContractCall       func(childComplexity int, caller string, callerType int, nonce int, contract string, method string, args []string, signature string) int
-		InitAuthSeed       func(childComplexity int) int
-		InitDiskKey        func(childComplexity int, index string, user string) int
-		LoginWithWallet    func(childComplexity int, address string, signature string, message string, nonce string) int
-		RefreshToken       func(childComplexity int, refreshToken string) int
-		RequestOtp         func(childComplexity int, email string, clientID string) int
-		RequestRecovery    func(childComplexity int, recoveryEmail string) int
-		RequestWalletNonce func(childComplexity int, address string) int
-		SetAuthConfig      func(childComplexity int, cfg model.AuthConfigInput) int
-		SetPassword        func(childComplexity int, token string, passwordHash string, salt string, dkHash string) int
-		SignMessage        func(childComplexity int, token string, message string, from string, passwordHash *string) int
-		SignTransaction    func(childComplexity int, token string, tx TxInput) int
-		SocialLogin        func(childComplexity int, provider string, idToken *string, code *string, codeVerifier *string, redirectURI *string) int
-		StartEpoch         func(childComplexity int) int
-		SystemContractInit func(childComplexity int, contract string) int
-		UploadSecret       func(childComplexity int, index string, secret string, hash string, user string) int
-		VerifyOtp          func(childComplexity int, email string, otp string, clientID string) int
-		VerifyPassword     func(childComplexity int, token string, passwordHash string) int
-		VerifyRecovery     func(childComplexity int, recoveryEmail string, otp string) int
-		VerifyResponse     func(childComplexity int, token string, challenge string, response string) int
+		CompletePasswordReset  func(childComplexity int, resetToken string, passwordHash string, salt string, dkHash string) int
+		CompleteRecovery       func(childComplexity int, recoveryToken string, passwordHash string) int
+		ContractCall           func(childComplexity int, caller string, callerType int, nonce int, contract string, method string, args []string, signature string) int
+		InitAuthSeed           func(childComplexity int) int
+		InitDiskKey            func(childComplexity int, index string, user string) int
+		LoginWithWallet        func(childComplexity int, address string, signature string, message string, nonce string) int
+		RefreshToken           func(childComplexity int, refreshToken string) int
+		RequestOtp             func(childComplexity int, email string, clientID string) int
+		RequestPasswordReset   func(childComplexity int, email string, clientID string) int
+		RequestRecovery        func(childComplexity int, recoveryEmail string) int
+		RequestWalletNonce     func(childComplexity int, address string) int
+		SetAuthConfig          func(childComplexity int, cfg model.AuthConfigInput) int
+		SetPassword            func(childComplexity int, token string, passwordHash string, salt string, dkHash string) int
+		SignMessage            func(childComplexity int, token string, message string, from string, passwordHash *string) int
+		SignTransaction        func(childComplexity int, token string, tx TxInput) int
+		SocialLogin            func(childComplexity int, provider string, idToken *string, code *string, codeVerifier *string, redirectURI *string) int
+		StartEpoch             func(childComplexity int) int
+		SystemContractInit     func(childComplexity int, contract string) int
+		UploadSecret           func(childComplexity int, index string, secret string, hash string, user string) int
+		VerifyOtp              func(childComplexity int, email string, otp string, clientID string) int
+		VerifyPassword         func(childComplexity int, token string, passwordHash string) int
+		VerifyPasswordResetOtp func(childComplexity int, email string, otp string, clientID string) int
+		VerifyRecovery         func(childComplexity int, recoveryEmail string, otp string) int
+		VerifyResponse         func(childComplexity int, token string, challenge string, response string) int
 	}
 
 	OAuthURL struct {
@@ -398,6 +401,9 @@ type MutationResolver interface {
 	RequestRecovery(ctx context.Context, recoveryEmail string) (*RecoveryResult, error)
 	VerifyRecovery(ctx context.Context, recoveryEmail string, otp string) (*RecoveryResult, error)
 	CompleteRecovery(ctx context.Context, recoveryToken string, passwordHash string) (*RecoveryResult, error)
+	RequestPasswordReset(ctx context.Context, email string, clientID string) (*AuthResponse, error)
+	VerifyPasswordResetOtp(ctx context.Context, email string, otp string, clientID string) (*RecoveryResult, error)
+	CompletePasswordReset(ctx context.Context, resetToken string, passwordHash string, salt string, dkHash string) (*RecoveryResult, error)
 	RequestWalletNonce(ctx context.Context, address string) (string, error)
 	LoginWithWallet(ctx context.Context, address string, signature string, message string, nonce string) (*AuthResponse, error)
 	RefreshToken(ctx context.Context, refreshToken string) (*AuthResponse, error)
@@ -1238,6 +1244,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.ModelRunningStatus.ModelName(childComplexity), true
 
+	case "Mutation.completePasswordReset":
+		if e.complexity.Mutation.CompletePasswordReset == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_completePasswordReset_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Mutation.CompletePasswordReset(childComplexity, args["resetToken"].(string), args["passwordHash"].(string), args["salt"].(string), args["dkHash"].(string)), true
+
 	case "Mutation.completeRecovery":
 		if e.complexity.Mutation.CompleteRecovery == nil {
 			break
@@ -1316,6 +1334,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Mutation.RequestOtp(childComplexity, args["email"].(string), args["clientId"].(string)), true
+
+	case "Mutation.requestPasswordReset":
+		if e.complexity.Mutation.RequestPasswordReset == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_requestPasswordReset_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Mutation.RequestPasswordReset(childComplexity, args["email"].(string), args["clientId"].(string)), true
 
 	case "Mutation.requestRecovery":
 		if e.complexity.Mutation.RequestRecovery == nil {
@@ -1455,6 +1485,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Mutation.VerifyPassword(childComplexity, args["token"].(string), args["passwordHash"].(string)), true
+
+	case "Mutation.verifyPasswordResetOtp":
+		if e.complexity.Mutation.VerifyPasswordResetOtp == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_verifyPasswordResetOtp_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Mutation.VerifyPasswordResetOtp(childComplexity, args["email"].(string), args["otp"].(string), args["clientId"].(string)), true
 
 	case "Mutation.verifyRecovery":
 		if e.complexity.Mutation.VerifyRecovery == nil {
@@ -2428,6 +2470,103 @@ var parsedSchema = gqlparser.MustLoadSchema(sources...)
 
 // region    ***************************** args.gotpl *****************************
 
+func (ec *executionContext) field_Mutation_completePasswordReset_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Mutation_completePasswordReset_argsResetToken(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["resetToken"] = arg0
+	arg1, err := ec.field_Mutation_completePasswordReset_argsPasswordHash(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["passwordHash"] = arg1
+	arg2, err := ec.field_Mutation_completePasswordReset_argsSalt(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["salt"] = arg2
+	arg3, err := ec.field_Mutation_completePasswordReset_argsDkHash(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["dkHash"] = arg3
+	return args, nil
+}
+func (ec *executionContext) field_Mutation_completePasswordReset_argsResetToken(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["resetToken"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("resetToken"))
+	if tmp, ok := rawArgs["resetToken"]; ok {
+		return ec.unmarshalNString2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_completePasswordReset_argsPasswordHash(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["passwordHash"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("passwordHash"))
+	if tmp, ok := rawArgs["passwordHash"]; ok {
+		return ec.unmarshalNString2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_completePasswordReset_argsSalt(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["salt"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("salt"))
+	if tmp, ok := rawArgs["salt"]; ok {
+		return ec.unmarshalNString2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_completePasswordReset_argsDkHash(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["dkHash"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("dkHash"))
+	if tmp, ok := rawArgs["dkHash"]; ok {
+		return ec.unmarshalNString2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
 func (ec *executionContext) field_Mutation_completeRecovery_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -2855,6 +2994,57 @@ func (ec *executionContext) field_Mutation_requestOTP_argsEmail(
 }
 
 func (ec *executionContext) field_Mutation_requestOTP_argsClientID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["clientId"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("clientId"))
+	if tmp, ok := rawArgs["clientId"]; ok {
+		return ec.unmarshalNString2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_requestPasswordReset_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Mutation_requestPasswordReset_argsEmail(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["email"] = arg0
+	arg1, err := ec.field_Mutation_requestPasswordReset_argsClientID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["clientId"] = arg1
+	return args, nil
+}
+func (ec *executionContext) field_Mutation_requestPasswordReset_argsEmail(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["email"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("email"))
+	if tmp, ok := rawArgs["email"]; ok {
+		return ec.unmarshalNString2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_requestPasswordReset_argsClientID(
 	ctx context.Context,
 	rawArgs map[string]any,
 ) (string, error) {
@@ -3503,6 +3693,80 @@ func (ec *executionContext) field_Mutation_verifyOTP_argsOtp(
 }
 
 func (ec *executionContext) field_Mutation_verifyOTP_argsClientID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["clientId"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("clientId"))
+	if tmp, ok := rawArgs["clientId"]; ok {
+		return ec.unmarshalNString2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_verifyPasswordResetOtp_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Mutation_verifyPasswordResetOtp_argsEmail(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["email"] = arg0
+	arg1, err := ec.field_Mutation_verifyPasswordResetOtp_argsOtp(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["otp"] = arg1
+	arg2, err := ec.field_Mutation_verifyPasswordResetOtp_argsClientID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["clientId"] = arg2
+	return args, nil
+}
+func (ec *executionContext) field_Mutation_verifyPasswordResetOtp_argsEmail(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["email"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("email"))
+	if tmp, ok := rawArgs["email"]; ok {
+		return ec.unmarshalNString2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_verifyPasswordResetOtp_argsOtp(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["otp"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("otp"))
+	if tmp, ok := rawArgs["otp"]; ok {
+		return ec.unmarshalNString2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_verifyPasswordResetOtp_argsClientID(
 	ctx context.Context,
 	rawArgs map[string]any,
 ) (string, error) {
@@ -10513,6 +10777,217 @@ func (ec *executionContext) fieldContext_Mutation_completeRecovery(ctx context.C
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_completeRecovery_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_requestPasswordReset(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Mutation_requestPasswordReset(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Mutation().RequestPasswordReset(rctx, fc.Args["email"].(string), fc.Args["clientId"].(string))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(*AuthResponse)
+	fc.Result = res
+	return ec.marshalNAuthResponse2ᚖgithubᚗcomᚋcomputefluxᚋteeᚑproviderᚋpkgᚋapiᚋgraphqlᚐAuthResponse(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Mutation_requestPasswordReset(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "success":
+				return ec.fieldContext_AuthResponse_success(ctx, field)
+			case "userInfo":
+				return ec.fieldContext_AuthResponse_userInfo(ctx, field)
+			case "token":
+				return ec.fieldContext_AuthResponse_token(ctx, field)
+			case "refreshToken":
+				return ec.fieldContext_AuthResponse_refreshToken(ctx, field)
+			case "address":
+				return ec.fieldContext_AuthResponse_address(ctx, field)
+			case "error":
+				return ec.fieldContext_AuthResponse_error(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type AuthResponse", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_requestPasswordReset_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_verifyPasswordResetOtp(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Mutation_verifyPasswordResetOtp(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Mutation().VerifyPasswordResetOtp(rctx, fc.Args["email"].(string), fc.Args["otp"].(string), fc.Args["clientId"].(string))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(*RecoveryResult)
+	fc.Result = res
+	return ec.marshalNRecoveryResult2ᚖgithubᚗcomᚋcomputefluxᚋteeᚑproviderᚋpkgᚋapiᚋgraphqlᚐRecoveryResult(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Mutation_verifyPasswordResetOtp(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "status":
+				return ec.fieldContext_RecoveryResult_status(ctx, field)
+			case "recoveryToken":
+				return ec.fieldContext_RecoveryResult_recoveryToken(ctx, field)
+			case "token":
+				return ec.fieldContext_RecoveryResult_token(ctx, field)
+			case "refreshToken":
+				return ec.fieldContext_RecoveryResult_refreshToken(ctx, field)
+			case "address":
+				return ec.fieldContext_RecoveryResult_address(ctx, field)
+			case "email":
+				return ec.fieldContext_RecoveryResult_email(ctx, field)
+			case "error":
+				return ec.fieldContext_RecoveryResult_error(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type RecoveryResult", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_verifyPasswordResetOtp_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_completePasswordReset(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Mutation_completePasswordReset(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Mutation().CompletePasswordReset(rctx, fc.Args["resetToken"].(string), fc.Args["passwordHash"].(string), fc.Args["salt"].(string), fc.Args["dkHash"].(string))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(*RecoveryResult)
+	fc.Result = res
+	return ec.marshalNRecoveryResult2ᚖgithubᚗcomᚋcomputefluxᚋteeᚑproviderᚋpkgᚋapiᚋgraphqlᚐRecoveryResult(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Mutation_completePasswordReset(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "status":
+				return ec.fieldContext_RecoveryResult_status(ctx, field)
+			case "recoveryToken":
+				return ec.fieldContext_RecoveryResult_recoveryToken(ctx, field)
+			case "token":
+				return ec.fieldContext_RecoveryResult_token(ctx, field)
+			case "refreshToken":
+				return ec.fieldContext_RecoveryResult_refreshToken(ctx, field)
+			case "address":
+				return ec.fieldContext_RecoveryResult_address(ctx, field)
+			case "email":
+				return ec.fieldContext_RecoveryResult_email(ctx, field)
+			case "error":
+				return ec.fieldContext_RecoveryResult_error(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type RecoveryResult", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_completePasswordReset_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -19719,6 +20194,27 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "completeRecovery":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_completeRecovery(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "requestPasswordReset":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_requestPasswordReset(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "verifyPasswordResetOtp":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_verifyPasswordResetOtp(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "completePasswordReset":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_completePasswordReset(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++

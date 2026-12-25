@@ -488,3 +488,47 @@ func TestWallet_cleanHex(t *testing.T) {
 	assert.Equal(t, "abc123", cleanHex("0Xabc123"))
 	assert.Equal(t, "abc123", cleanHex("abc123"))
 }
+
+// ── 密码重置回滚辅助（GetStoredEncryptedKey / RestoreEncryptedKey）──
+
+// TestWallet_RestoreEncryptedKey_Rollback 验证密码重置流程的回滚辅助：
+// 留存旧记录 → 新密码重加密 → 后续步骤失败时 RestoreEncryptedKey 恢复旧密文
+// （旧密码恢复可用、新密码不可用），保证「密文 ↔ 密码材料」一致。
+func TestWallet_RestoreEncryptedKey_Rollback(t *testing.T) {
+	ws := setupTestWallet(t)
+	email := "rollback@example.com"
+
+	// 初始状态：旧密码加密
+	require.NoError(t, ws.EncryptPrivateKey(email, "old-password-hash"))
+
+	// 留存旧记录
+	oldRecord, err := ws.GetStoredEncryptedKey(email)
+	require.NoError(t, err)
+	require.NotNil(t, oldRecord)
+
+	// 模拟重置：新密码重加密成功
+	require.NoError(t, ws.EncryptPrivateKey(email, "new-password-hash"))
+	_, err = ws.DecryptPrivateKey(email, "new-password-hash")
+	require.NoError(t, err)
+
+	// 后续步骤（PutAuthUser）失败 → 回滚
+	require.NoError(t, ws.RestoreEncryptedKey(email, oldRecord))
+
+	// 回滚后：旧密码恢复可用，新密码不可用
+	_, err = ws.DecryptPrivateKey(email, "old-password-hash")
+	assert.NoError(t, err, "回滚后旧密码应能解密私钥")
+	_, err = ws.DecryptPrivateKey(email, "new-password-hash")
+	assert.Error(t, err, "回滚后新密码不应能解密私钥")
+}
+
+// TestWallet_RestoreEncryptedKey_NoOldRecord 无旧记录时回滚即删除本地密文。
+func TestWallet_RestoreEncryptedKey_NoOldRecord(t *testing.T) {
+	ws := setupTestWallet(t)
+	email := "norollback@example.com"
+
+	require.NoError(t, ws.EncryptPrivateKey(email, "pwd"))
+	require.True(t, ws.HasEncryptedKey(email))
+
+	require.NoError(t, ws.RestoreEncryptedKey(email, nil))
+	assert.False(t, ws.HasEncryptedKey(email), "nil 记录回滚后应删除本地密文")
+}

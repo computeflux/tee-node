@@ -34,10 +34,11 @@ func setupAuthTest(t *testing.T, seedHex string) (*Resolver, func()) {
 	otpCtx, otpCancel := context.WithCancel(context.Background())
 
 	resolver := &Resolver{
-		TeeChain:  nil, // nil 时 getAuthUserFromContract 回退到本地存储
-		WalletSvc: walletSvc,
-		OTPSvc:    auth.NewOTPService(otpCtx, 5),
-		EmailSvc:  auth.NewMockEmailService("test"),
+		TeeChain:         nil, // nil 时 getAuthUserFromContract 回退到本地存储
+		WalletSvc:        walletSvc,
+		OTPSvc:           auth.NewOTPService(otpCtx, 5),
+		PasswordResetSvc: auth.NewPasswordResetService(600),
+		EmailSvc:         auth.NewMockEmailService("test"),
 	}
 
 	cleanup := func() {

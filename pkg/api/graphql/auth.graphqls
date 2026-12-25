@@ -131,6 +131,15 @@ extend type Mutation {
   """完成恢复"""
   completeRecovery(recoveryToken: String!, passwordHash: String!): RecoveryResult!
 
+  """忘记密码：向邮箱发送密码重置验证码（必须通过邮箱所有权验证才能重置）"""
+  requestPasswordReset(email: String!, clientId: String!): AuthResponse!
+
+  """验证密码重置验证码，返回一次性重置 token（10 分钟有效，单次使用）"""
+  verifyPasswordResetOtp(email: String!, otp: String!, clientId: String!): RecoveryResult!
+
+  """完成密码重置：用新密码重加密私钥（地址不变），旧密码立即失效"""
+  completePasswordReset(resetToken: String!, passwordHash: String!, salt: String!, dkHash: String!): RecoveryResult!
+
   """请求钱包登录 nonce（一次性，5分钟有效）"""
   requestWalletNonce(address: String!): String!
 

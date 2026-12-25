@@ -19,10 +19,11 @@ type Resolver struct {
 	Indexer  *indexer.Indexer
 
 	// Web3Auth 服务
-	WalletSvc *wallet.WalletService
-	EmailSvc  authsvc.EmailService
-	OAuthSvc  *authsvc.OAuthService
-	OTPSvc    *authsvc.OTPService
+	WalletSvc        *wallet.WalletService
+	EmailSvc         authsvc.EmailService
+	OAuthSvc         *authsvc.OAuthService
+	OTPSvc           *authsvc.OTPService
+	PasswordResetSvc *authsvc.PasswordResetService
 }
 
 // ResolveSignerEmail 从 token 解析出用户邮箱

@@ -95,8 +95,12 @@ func logsBaseDir() string {
 func collectLogLines(file string, since time.Time, limit int) []string {
 	now := time.Now()
 	var out []string
-	// 从 since 的本地日期逐天读到今天（文件按节点本地日期切分）
-	for d := since.In(time.Local); !d.After(now); d = d.AddDate(0, 0, 1) {
+	// 从 since 的本地日期逐天读到今天（文件按节点本地日期切分）。
+	// 注意：d 须归一化到当天零点——否则 since 的时刻晚于 now 的时刻时
+	//（如凌晨查询前一晚发起的窗口），按 24h 步进会跳过最后一个日历日的文件。
+	sinceLocal := since.In(time.Local)
+	d := time.Date(sinceLocal.Year(), sinceLocal.Month(), sinceLocal.Day(), 0, 0, 0, 0, sinceLocal.Location())
+	for ; !d.After(now); d = d.AddDate(0, 0, 1) {
 		p := filepath.Join(logsBaseDir(), util.DailyLogPath(file+".log", d))
 		lines, ok := tailLinesSince(p, since)
 		if !ok {
@@ -199,8 +203,9 @@ func lastLineTs(f *os.File, size int64) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// logsTsRe 时间戳前缀: "2026-08-08 04:40:42"（log.LstdFlags 格式）
-var logsTsRe = regexp.MustCompile(`^(\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2})\s`)
+// logsTsRe 时间戳前缀: "2026-08-08 04:40:42" 或 "2026/08/08 04:40:42"
+// （节点日志 log.LstdFlags 为斜杠分隔；测试/手写日志可能用横杠，两种都兼容）
+var logsTsRe = regexp.MustCompile(`^(\d{4}[-/]\d{2}[-/]\d{2} \d{2}:\d{2}:\d{2})\s`)
 
 // parseLogTs 解析时间戳前缀, 无前缀（多行续行）时 ok=false。
 func parseLogTs(line string) (time.Time, bool) {
@@ -208,7 +213,8 @@ func parseLogTs(line string) (time.Time, bool) {
 	if m == nil {
 		return time.Time{}, false
 	}
-	t, err := time.ParseInLocation("2006/01/02 15:04:05", m[1], time.Local)
+	// 斜杠日期分隔统一为横杠后按 "2006-01-02 15:04:05" 解析（与正则兼容两种格式对应）
+	t, err := time.ParseInLocation("2006-01-02 15:04:05", strings.ReplaceAll(m[1], "/", "-"), time.Local)
 	if err != nil {
 		return time.Time{}, false
 	}

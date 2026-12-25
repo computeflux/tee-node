@@ -85,30 +85,62 @@ func initToken(r *http.Request) *types.GatewayTokenInfo {
 
 var authStoreAuthUserFn = contract.AuthStoreAuthUser
 
+// storeAuthUserToChain 同步将 AuthUser 快照写入链上合约（带重试）。
+// AuthUser.Email 字段已存放 HashEmailKey 后的值（见 VerifyOtp/SocialLogin/SetPassword），
+// 直接拼接即可，避免二次哈希导致读侧（getAuthUserFromContract）读不到。
+func storeAuthUserToChain(chain *teechain.TeeChain, plain []byte, emailKey string) error {
+	key := "auth_user:" + emailKey
+	const maxRetries = 3
+	var lastErr error
+	for i := 0; i < maxRetries; i++ {
+		if i > 0 {
+			time.Sleep(time.Duration(i) * 500 * time.Millisecond)
+		}
+		if lastErr = authStoreAuthUserFn(chain, key, plain); lastErr == nil {
+			return nil
+		}
+	}
+	return fmt.Errorf("store auth user %s to chain after %d retries: %w", emailKey, maxRetries, lastErr)
+}
+
+// persistAuthUserToChain 异步上链 AuthUser，支持跨节点登录（带重试和可观测性）。
+// 用于无需确认上链落地结果的流程；需要「失败即回滚」的流程（如密码重置）
+// 使用 persistAuthUserToChainSync。
 func persistAuthUserToChain(chain *teechain.TeeChain, user *types.AuthUser) {
 	if chain == nil || user == nil {
 		return
 	}
-	go func(u *types.AuthUser) {
-		plain, err := json.Marshal(u)
-		if err != nil {
-			fmt.Printf("[AUTH] failed to marshal auth user %s: %v\n", u.Email, err)
-			return
+	// 启动 goroutine 前先序列化快照：调用方可能在返回后继续修改 user 指针
+	// （数据竞争），goroutine 内读取指针不安全；快照保证上链内容为本次调用
+	// 时的状态。
+	plain, err := json.Marshal(user)
+	if err != nil {
+		fmt.Printf("[AUTH] failed to marshal auth user %s: %v\n", user.Email, err)
+		return
+	}
+	emailKey := user.Email
+	go func() {
+		if err := storeAuthUserToChain(chain, plain, emailKey); err != nil {
+			fmt.Printf("[AUTH] %v\n", err)
 		}
-		// AuthUser.Email 字段已存放 HashEmailKey 后的值（见 VerifyOtp/SocialLogin/SetPassword），
-		// 直接拼接即可，避免二次哈希导致读侧（getAuthUserFromContract）读不到。
-		key := "auth_user:" + u.Email
-		const maxRetries = 3
-		var lastErr error
-		for i := 0; i < maxRetries; i++ {
-			if i > 0 {
-				time.Sleep(time.Duration(i) * 500 * time.Millisecond)
-			}
-			lastErr = authStoreAuthUserFn(chain, key, plain)
-			if lastErr == nil {
-				return
-			}
-		}
-		fmt.Printf("[AUTH] failed to persist auth user %s to chain after %d retries: %v\n", u.Email, maxRetries, lastErr)
-	}(user)
+	}()
+}
+
+// persistAuthUserToChainSync 同步上链 AuthUser 并返回结果。
+// 用于必须确认链上落地的流程（如密码重置）：失败时调用方需回滚并向客户端
+// 返回错误——fire-and-forget 会让客户端收到成功而链上仍是旧密码材料，本地
+// 缓存 TTL 过期后即落入「旧密码过验证却解不开密文、新密码能解密却被登录
+// 拒绝」的不可用中间态。chain 为 nil（测试/本地模式）时视为成功。
+func persistAuthUserToChainSync(chain *teechain.TeeChain, user *types.AuthUser) error {
+	if chain == nil {
+		return nil
+	}
+	if user == nil {
+		return fmt.Errorf("persist auth user: nil user")
+	}
+	plain, err := json.Marshal(user)
+	if err != nil {
+		return fmt.Errorf("marshal auth user: %w", err)
+	}
+	return storeAuthUserToChain(chain, plain, user.Email)
 }

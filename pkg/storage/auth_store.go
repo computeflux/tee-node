@@ -269,6 +269,12 @@ func GetEncryptedKey(email string) (*EncryptedKey, error) {
 	return DBGetJson[EncryptedKey](SECRET_DB, Web3AuthNamespace, "k:"+HashEmailKey(email))
 }
 
+// DeleteEncryptedKey 删除本地存储的加密私钥记录（密码重置流程回滚用）。
+// 过期索引条目由后台清理任务在数据不存在时兜底清理。
+func DeleteEncryptedKey(email string) error {
+	return SECRET_DB.DeleteKey(Web3AuthNamespace, "k:"+HashEmailKey(email))
+}
+
 // ── OTP ───────────────────────────────────────────────────
 
 func PutOTP(email, otp string) error {

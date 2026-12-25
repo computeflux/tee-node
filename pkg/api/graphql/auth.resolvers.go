@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/computeflux/tee-provider/pkg/contract"
@@ -480,6 +481,182 @@ func (r *mutationResolver) CompleteRecovery(ctx context.Context, recoveryToken s
 
 	return &RecoveryResult{
 		Status: "ok", Token: apiKey, RefreshToken: refreshToken, Address: address, Email: email,
+	}, nil
+}
+
+// RequestPasswordReset is the resolver for the requestPasswordReset field.
+func (r *mutationResolver) RequestPasswordReset(ctx context.Context, email string, clientID string) (*AuthResponse, error) {
+	// 仅限已注册用户（email/social 登录用户）；纯私钥用户/未注册账号不在此流程内。
+	user, err := getAuthUserFromContract(r.TeeChain, email)
+	if err != nil || user == nil {
+		return &AuthResponse{Success: false, Error: "account not found"}, nil
+	}
+
+	otp, err := r.PasswordResetSvc.RequestReset(email, clientID)
+	if err != nil {
+		return &AuthResponse{Success: false, Error: err.Error()}, nil
+	}
+
+	// 验证码投递到邮箱本人（邮箱所有权验证的唯一通道）
+	if err := r.EmailSvc.SendOTP(email, otp); err != nil {
+		return &AuthResponse{Success: false, Error: "failed to send email"}, nil
+	}
+
+	auditPasswordReset(email, "password_reset_requested", "reset code emailed to owner")
+	return &AuthResponse{Success: true}, nil
+}
+
+// VerifyPasswordResetOtp is the resolver for the verifyPasswordResetOtp field.
+func (r *mutationResolver) VerifyPasswordResetOtp(ctx context.Context, email string, otp string, clientID string) (*RecoveryResult, error) {
+	// 未通过邮箱验证（OTP 错误/过期/未申请）绝不可能拿到重置 token
+	resetToken, err := r.PasswordResetSvc.VerifyReset(email, otp, clientID)
+	if err != nil {
+		return &RecoveryResult{Status: "error", Error: err.Error()}, nil
+	}
+
+	auditPasswordReset(email, "password_reset_verified", "email ownership verified via OTP")
+	return &RecoveryResult{Status: "ok", RecoveryToken: resetToken}, nil
+}
+
+// CompletePasswordReset is the resolver for the completePasswordReset field.
+//
+// 编排要点（见 PasswordResetService.RunCompleteReset）：
+//   - token 先只读校验、执行全部副作用、成功后才消费——校验失败/账号不存在/
+//     副作用失败均不烧一次性 token，客户端可修复后重试；
+//   - completeMu 串行化「校验→副作用→消费」全流程，并发双提交不会交错写入；
+//   - 重加密成功后 PutAuthUser 失败时回滚密文至旧记录，保证
+//     「密文 ↔ 密码材料」一致，不留旧新密码都不能用的中间态。
+//   - token 绑定 email 与账号地址做 DeriveAddress 一致性校验，不一致即中止
+//     （DeriveSeed 大小写敏感，按不同材料覆盖会造成私钥/地址不匹配）；
+//   - 地址在首次上链前确定、AuthUser 只上链一次（避免指针竞争与乱序覆盖）；
+//   - 旧密文读取失败/无记录时中止（不进入重加密，回滚材料必须可靠）；
+//   - 凭证签发失败时回滚 AuthUser 与密文、清理孤儿 Key；AuthUser 上链等待
+//     结果、全部步骤成功后才提交——上链失败清理已签发凭证、走 restore 回滚
+//     并返回错误（token 不消费），杜绝「客户端收到成功但链上仍是旧密码
+//     材料」的不一致中间态。
+func (r *mutationResolver) CompletePasswordReset(ctx context.Context, resetToken string, passwordHash string, salt string, dkHash string) (*RecoveryResult, error) {
+	if passwordHash == "" || salt == "" || dkHash == "" {
+		return &RecoveryResult{Status: "error", Error: "passwordHash, salt and dkHash are required"}, nil
+	}
+
+	var issuedEmail, issuedAddress, issuedAPIKey, issuedRefresh string
+	err := r.PasswordResetSvc.RunCompleteReset(resetToken, func(email string) error {
+		// 1. 账号必须存在（防止借重置流程创建幽灵账号）——副作用前校验，
+		//    失败不烧 token。
+		user, err := getAuthUserFromContract(r.TeeChain, email)
+		if err != nil || user == nil {
+			return fmt.Errorf("account not found")
+		}
+
+		// 2. 一致性校验：token 绑定 email 派生的地址必须与账号记录地址一致。
+		//    DeriveSeed 大小写敏感，注册/登录用原始 email 派生；若重置输入
+		//    的 email 与注册时大小写不同，会派生出不同私钥——覆盖密文将造成
+		//    私钥与地址不匹配（原地址资产无法再用该钱包操作），必须中止。
+		if user.Address != "" {
+			expected := r.WalletSvc.DeriveAddress(email)
+			if !strings.EqualFold(expected, user.Address) {
+				return fmt.Errorf("reset email does not match the registered wallet address; use the exact email used at registration")
+			}
+		}
+
+		// 3. 地址在首次 PutAuthUser/persistAuthUserToChain 之前确定：persist
+		//    在 goroutine 内序列化快照，事后再改同一指针会造成数据竞争与
+		//    乱序覆盖——地址一次确定、AuthUser 只上链一次。
+		address := user.Address
+		if address == "" {
+			address = r.WalletSvc.DeriveAddress(email)
+			user.Address = address
+		}
+
+		// 4. 留存旧密文与 AuthUser 快照（后续步骤失败时回滚用）。读取失败
+		//    必须中止：「确实无记录」与「读取失败」不可混淆，否则回滚时
+		//    RestoreEncryptedKey(nil) 会误删刚写入的新密文。
+		oldRecord, err := r.WalletSvc.GetStoredEncryptedKey(email)
+		if err != nil {
+			return fmt.Errorf("load existing encrypted key: %w", err)
+		}
+		if oldRecord == nil {
+			// 合约无删除接口，链上记录无法真正回滚——禁止在无旧记录可
+			// 回滚的场景下继续重加密。
+			return fmt.Errorf("no existing encrypted key record for this account")
+		}
+		oldUser := *user // 值快照：回滚时恢复旧密码材料
+
+		// restore 回滚：后续任何一步失败都要把本地状态恢复到重置前
+		// （AuthUser 旧材料 + 旧密文），保证错误路径不会留下「旧密码已
+		// 失效但客户端看到失败」的分叉状态。
+		restore := func(origErr error) error {
+			user.PasswordHash = oldUser.PasswordHash
+			user.Salt = oldUser.Salt
+			user.DKHash = oldUser.DKHash
+			if err := types.PutAuthUser(user); err != nil {
+				return fmt.Errorf("%w (rollback auth user failed: %v)", origErr, err)
+			}
+			if err := r.WalletSvc.RestoreEncryptedKey(email, oldRecord); err != nil {
+				return fmt.Errorf("%w (rollback encrypted key failed: %v)", origErr, err)
+			}
+			return origErr
+		}
+
+		// 5. 用新密码重加密私钥。私钥由 email 确定性派生，重加密不改变
+		//    派生材料本身 → 链上地址保持不变（覆盖旧密文：本地 + 异步上链）。
+		if err := r.WalletSvc.EncryptPrivateKey(email, passwordHash); err != nil {
+			return err
+		}
+
+		// 6. 更新密码凭证（challenge-response 材料随新密码重新生成）。
+		//    失败时回滚密文至旧记录（链上优先、错误上抛）——否则密文已按
+		//    新密码加密而 AuthUser 仍是旧 passwordHash/DKHash，账号会落进
+		//    旧新密码都不能用的中间态。
+		user.PasswordHash = passwordHash
+		user.Salt = salt
+		user.DKHash = dkHash
+		if err := types.PutAuthUser(user); err != nil {
+			if rbErr := r.WalletSvc.RestoreEncryptedKey(email, oldRecord); rbErr != nil {
+				return fmt.Errorf("update auth user: %w (rollback failed: %v)", err, rbErr)
+			}
+			return fmt.Errorf("update auth user: %w", err)
+		}
+
+		// 7. 签发新凭证；失败时回滚全部已生效更新（恢复旧材料 + 旧密文 +
+		//    清理已签发未返回的孤儿 Key）。只有全部成功才返回 ok——客户端
+		//    看到失败时账号保持旧密码状态，token 未消费可重试。
+		apiKey, err := createUserAPIKey(email, address)
+		if err != nil {
+			return restore(err)
+		}
+		refreshToken, err := createRefreshToken(email, address)
+		if err != nil {
+			_ = types.DeleteGatewayTokenByKey(apiKey)
+			return restore(err)
+		}
+
+		// 8. 全部本地状态成功后才提交「重置完成」效果：AuthUser 上链、
+		//    清理旧 challenge、审计留痕。
+		// AuthUser 上链必须等待结果：fire-and-forget 会让链上保留旧
+		// PasswordHash/Salt/DKHash 而客户端收到成功——本地缓存 TTL 过期后
+		// getAuthUserFromContract 优先读到链上旧材料、链上密文却已是新密码，
+		// 落入「旧密码过验证却解不开、新密码能解密却被登录拒绝」的中间态。
+		// 失败时清理已签发凭证、走 restore 回滚并返回错误（token 不消费，可重试）。
+		if err := persistAuthUserToChainSync(r.TeeChain, user); err != nil {
+			_ = types.DeleteGatewayTokenByKey(apiKey)
+			_ = types.DeleteRefreshToken(refreshToken)
+			return restore(fmt.Errorf("persist auth user to chain: %w", err))
+		}
+		_ = types.ClearAllChallenges(email)
+		_ = types.ResetFailedChallenge(email)
+		auditPasswordReset(email, "password_reset_completed", "private key re-encrypted with new password; old password no longer usable")
+
+		issuedEmail, issuedAddress = email, address
+		issuedAPIKey, issuedRefresh = apiKey, refreshToken
+		return nil
+	})
+	if err != nil {
+		return &RecoveryResult{Status: "error", Error: err.Error()}, nil
+	}
+
+	return &RecoveryResult{
+		Status: "ok", Token: issuedAPIKey, RefreshToken: issuedRefresh, Address: issuedAddress, Email: issuedEmail,
 	}, nil
 }
 
