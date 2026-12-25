@@ -217,6 +217,8 @@ func (g GatewayMutation) DeactivateModel(modelID uint64) error {
 // 会同步清理所有与该模型关联的数据，确保删除后不影响其他功能：
 //   - 从 owning Provider 的 ModelIds 中移除
 //   - 从所有包含该模型的路由 ModelIds 中移除
+//   - 删除路由挂起记录 routeSuspended 与价格来源标注 modelPriceMeta
+//   - 删除该模型的路由准入申请 routeApplications
 //   - 删除连续失败计数 modelFailPeriods
 //   - 删除该模型的举报(modelReports)与审计(modelAudits)记录
 //   - 删除该模型的加密 provider key（providerKeys，防密文残留）
@@ -256,10 +258,21 @@ func (g GatewayMutation) DeleteModel(modelID uint64) error {
 		}
 	}
 
-	// 3. 删除连续失败计数
+	// 3. 清除路由挂起记录与价格来源标注
+	_ = g.routeSuspended.Delete(txn, modelID)
+	_ = g.modelPriceMeta.Delete(txn, modelID)
+
+	// 4. 删除该模型的路由准入申请(通过 ModelID exact 索引查询所有 id 后逐个删除)
+	if appIDs, err := g.routeApplications.Query(txn, store.QueryCond{Field: "ModelID", Val: modelID}); err == nil {
+		for _, id := range appIDs {
+			_ = g.routeApplications.Delete(txn, id)
+		}
+	}
+
+	// 5. 删除连续失败计数
 	_ = g.modelFailPeriods.Delete(txn, modelID)
 
-	// 4. 删除该模型的举报与审计记录(通过 ModelID 索引查询所有 id 后逐个删除)
+	// 6. 删除该模型的举报与审计记录(通过 ModelID 索引查询所有 id 后逐个删除)
 	if repIDs, err := g.modelReports.Query(txn, store.QueryCond{Field: "ModelID", Val: modelID}); err == nil {
 		for _, id := range repIDs {
 			_ = g.modelReports.Delete(txn, id)
@@ -271,12 +284,12 @@ func (g GatewayMutation) DeleteModel(modelID uint64) error {
 		}
 	}
 
-	// 5. 删除该模型的加密 provider key（防密文残留）
+	// 7. 删除该模型的加密 provider key（防密文残留）
 	if err := g.DeleteProviderKeysOfModel(modelID); err != nil {
 		return err
 	}
 
-	// 6. 删除模型本体(同时清理其索引)
+	// 8. 删除模型本体(同时清理其索引)
 	return g.modelsV2.Delete(txn, modelID)
 }
 

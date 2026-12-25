@@ -230,21 +230,34 @@ func (g GatewayMutation) AddDeposit(providerID uint64, amount uint64) error {
 	})
 }
 
+// UpdateProvider 更新供应商可编辑资料（仅 owner 可调用）：
+// 只允许修改 name / logoURL / description / region，
+// modelIds / feeRate / priority / uptimeSLA / deposit / IsActive 等均为合约保护字段。
 func (g GatewayMutation) UpdateProvider(
 	providerID uint64,
 	name, logoURL, description string,
-	modelIds []uint64, region uint8, feeRate uint32,
-	priority uint32, uptimeSLA uint32,
+	region uint8,
 ) error {
+	owner := g.api.GetCaller()
 	txn := g.api.GetTxn()
 
-	// 若修改 name，需检查唯一性
+	cur, err := g.providers.Get(txn, providerID)
+	if err != nil {
+		return err
+	}
+	if cur == nil {
+		return ErrProviderNotFound
+	}
+	if owner.String() != cur.Owner.String() {
+		return ErrNotOwner
+	}
+
+	// 若修改 name，需检查保留前缀与唯一性
 	if name != "" {
 		if isReservedProviderName(name) {
 			return errors.New("provider name conflicts with route prefix")
 		}
-		cur, _ := g.providers.Get(txn, providerID)
-		if cur != nil && cur.Name != name {
+		if cur.Name != name {
 			dup, _ := g.providers.Query(txn, store.QueryCond{Field: "Name", Val: name})
 			if len(dup) > 0 {
 				return errors.New("provider name already exists")
@@ -262,20 +275,8 @@ func (g GatewayMutation) UpdateProvider(
 		if description != "" {
 			ch.Description = description
 		}
-		if modelIds != nil {
-			ch.ModelIds = modelIds
-		}
 		if region != 0 {
 			ch.Region = region
-		}
-		if feeRate != 0 {
-			ch.FeeRate = feeRate
-		}
-		if priority != 0 {
-			ch.Priority = priority
-		}
-		if uptimeSLA != 0 {
-			ch.UptimeSLA = uptimeSLA
 		}
 	})
 }
