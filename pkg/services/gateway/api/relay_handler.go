@@ -602,8 +602,9 @@ func messageContentText(content any) string {
 	return ""
 }
 
-// HandleListModels 直接读索引器返回可调用模型列表（与 GraphQL Models 同一数据路径），
-// 模型 id 为 providerName/modelName，可直接用于后续请求。
+// HandleListModels 直接读索引器返回可调用目录（与 GraphQL Models 同一语义）：
+// 可用模型 + 有可用成员模型的活跃路由；模型 id 为 providerName/modelName，
+// 路由 id 为 Edge/MiningPool/TEE + /routeName，可直接用于后续请求。
 func HandleListModels(w http.ResponseWriter, r *http.Request) {
 	idx := indexer.GetGlobal()
 	if idx == nil {
@@ -611,7 +612,7 @@ func HandleListModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entries, err := idx.ListModels(r.Context(), indexer.GatewayModelSearchRequest{Offset: 0, Limit: 100000})
+	entries, err := listCatalogEntries(r.Context(), idx)
 	if err != nil {
 		GATEWAYLOG().Printf("[GATEWAY] list models failed | method=%s | path=%s | remote=%s | req_id=%s | err=%v",
 			r.Method, r.URL.Path, r.RemoteAddr, requestIDFrom(r), err)
@@ -621,7 +622,7 @@ func HandleListModels(w http.ResponseWriter, r *http.Request) {
 
 	models := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {
-		models = append(models, buildModelObject(e))
+		models = append(models, e.object)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": models})

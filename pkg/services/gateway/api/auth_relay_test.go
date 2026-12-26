@@ -369,7 +369,7 @@ func TestDistributeMiddleware_NoTokenInContext(t *testing.T) {
 // installModelsIndex 用给定模型构建全局索引器（含可用性过滤所需的 APIKey 与
 // 门限加密 provider key 可见性）。keyIDs 为 modelID → 该模型加密 provider key 的
 // keyID 列表；ListModels fail-closed 要求第三方模型必须配置加密 key 才展示。
-func installModelsIndex(t *testing.T, models []cgateway.ModelInfoWithProvider, keyIDs map[uint64][]uint64) {
+func installModelsIndex(t *testing.T, models []cgateway.ModelInfoWithProvider, keyIDs map[uint64][]uint64, routes ...[]cgateway.ModelRouteWithID) *indexer.Indexer {
 	t.Helper()
 
 	idx := indexer.NewIndexer(nil)
@@ -381,7 +381,16 @@ func installModelsIndex(t *testing.T, models []cgateway.ModelInfoWithProvider, k
 	require.NoError(t, epi.BuildFromData(models, nil, keyIDs))
 	require.NoError(t, idx.Register(epi))
 
+	var routeList []cgateway.ModelRouteWithID
+	if len(routes) > 0 {
+		routeList = routes[0]
+	}
+	routerIdx := indexer.NewGatewayRouterIndex()
+	require.NoError(t, routerIdx.BuildFromRoutes(routeList))
+	require.NoError(t, idx.Register(routerIdx))
+
 	indexer.SetGlobal(idx)
+	return idx
 }
 
 func TestHandleListModels_WithModels(t *testing.T) {
@@ -444,6 +453,87 @@ func TestHandleListModels_Empty(t *testing.T) {
 	json.Unmarshal(w.Body.Bytes(), &body)
 	data := body["data"].([]any)
 	assert.Len(t, data, 0)
+}
+
+func TestHandleListModels_WithActiveRoutes(t *testing.T) {
+	cleanup := setupMockFns(t)
+	defer cleanup()
+
+	installModelsIndex(t, []cgateway.ModelInfoWithProvider{
+		{
+			ID: 1,
+			Model: cgateway.ModelInfoV2{
+				Name: "gpt-4", Owner: cstore.UniAddr{T: 0, V: []byte{0x01}},
+				ModelType: cgateway.MiningPoolRoute, URIS: `{"1":"https://api.openai.test"}`,
+				IsActive: true, CreatedAt: 1700000000,
+			},
+			Provider: cgateway.ProviderInfo{Name: "openai", Owner: cstore.UniAddr{T: 0, V: []byte{0xaa}}},
+		},
+	}, map[uint64][]uint64{1: {101}}, []cgateway.ModelRouteWithID{
+		{
+			ID: 10,
+			Data: cgateway.ModelRoute{
+				Name: "my-route", RouteType: cgateway.EdgeRoute, ModelIds: []uint64{1},
+				IsActive: true, CreatedAt: 1700000100,
+			},
+		},
+		{
+			ID: 11,
+			Data: cgateway.ModelRoute{
+				Name: "inactive-route", RouteType: cgateway.EdgeRoute, ModelIds: []uint64{1},
+				IsActive: false, CreatedAt: 1700000101,
+			},
+		},
+		{
+			ID: 12,
+			Data: cgateway.ModelRoute{
+				Name: "empty-route", RouteType: cgateway.EdgeRoute, IsActive: true,
+				CreatedAt: 1700000102,
+			},
+		},
+		{
+			ID: 13,
+			Data: cgateway.ModelRoute{
+				Name: "no-backend-route", RouteType: cgateway.EdgeRoute, ModelIds: []uint64{999},
+				IsActive: true, CreatedAt: 1700000103,
+			},
+		},
+		{
+			ID: 14,
+			Data: cgateway.ModelRoute{
+				Name: "pool-route", RouteType: cgateway.MiningPoolRoute, ModelIds: []uint64{1},
+				IsActive: true, CreatedAt: 1700000104,
+			},
+		},
+	})
+
+	w := httptest.NewRecorder()
+	HandleListModels(w, httptest.NewRequest(http.MethodGet, "/v1/models", nil))
+	assert.Equal(t, http.StatusOK, w.Code)
+
+	var body struct {
+		Object string           `json:"object"`
+		Data   []map[string]any `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.Equal(t, "list", body.Object)
+	require.Len(t, body.Data, 3)
+
+	byID := make(map[string]map[string]any, len(body.Data))
+	for _, item := range body.Data {
+		byID[item["id"].(string)] = item
+	}
+	assert.Contains(t, byID, "openai/gpt-4")
+	assert.Contains(t, byID, "Edge/my-route")
+	assert.Contains(t, byID, "MiningPool/pool-route")
+	assert.NotContains(t, byID, "Edge/inactive-route")
+	assert.NotContains(t, byID, "Edge/empty-route")
+	assert.NotContains(t, byID, "Edge/no-backend-route")
+
+	routeObj := byID["Edge/my-route"]
+	assert.Equal(t, "model", routeObj["object"])
+	assert.Equal(t, float64(1700000100), routeObj["created"])
+	assert.Equal(t, "Edge", routeObj["owned_by"])
 }
 
 // ── HandleRelay ────────────────────────────────────────────

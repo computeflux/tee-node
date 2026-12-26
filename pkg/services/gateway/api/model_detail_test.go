@@ -122,6 +122,44 @@ func TestHandleListModels_ExtendedFieldsOmittedWhenUnset(t *testing.T) {
 
 // ── GET /v1/models/{model}（单模型查询） ───────────────────
 
+func TestRouteModelIDOf_NormalizesPrefix(t *testing.T) {
+	r := cgateway.ModelRouteWithID{ID: 1, Data: cgateway.ModelRoute{
+		Name: "Edge/my-route", RouteType: cgateway.EdgeRoute,
+	}}
+	assert.Equal(t, "Edge/my-route", routeModelIDOf(r))
+	r.Data.Name = "pool-route"
+	r.Data.RouteType = cgateway.MiningPoolRoute
+	assert.Equal(t, "MiningPool/pool-route", routeModelIDOf(r))
+}
+
+func TestHandleGetModel_Route(t *testing.T) {
+	cleanup := setupMockFns(t)
+	defer cleanup()
+
+	installModelsIndex(t, []cgateway.ModelInfoWithProvider{visionModel()},
+		map[uint64][]uint64{1: {101}},
+		[]cgateway.ModelRouteWithID{
+			{
+				ID: 10,
+				Data: cgateway.ModelRoute{
+					Name: "my-route", RouteType: cgateway.EdgeRoute,
+					ModelIds: []uint64{1}, IsActive: true, CreatedAt: 1700000100,
+				},
+			},
+		})
+
+	r := newGatewayTestRouter()
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/models/Edge/my-route", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+
+	var obj map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &obj))
+	assert.Equal(t, "Edge/my-route", obj["id"])
+	assert.Equal(t, "model", obj["object"])
+	assert.Equal(t, float64(1700000100), obj["created"])
+}
+
 func TestHandleGetModel_Found(t *testing.T) {
 	cleanup := setupMockFns(t)
 	defer cleanup()

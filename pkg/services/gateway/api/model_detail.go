@@ -1,9 +1,11 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -22,6 +24,33 @@ func modelIDOf(e cgateway.ModelInfoWithProvider) string {
 		providerName = fmt.Sprintf("provider-%x", e.Provider.Owner)
 	}
 	return providerName + "/" + e.Model.Name
+}
+
+// routeTypePrefix 返回与路由类型对应的模型名前缀，与调度器解析路由时的前缀一致。
+func routeTypePrefix(routeType uint16) string {
+	switch routeType {
+	case cgateway.EdgeRoute:
+		return "Edge"
+	case cgateway.MiningPoolRoute:
+		return "MiningPool"
+	case cgateway.TEERoute:
+		return "TEE"
+	default:
+		return "Route"
+	}
+}
+
+// routeModelIDOf 构造路由对外 ID（RouteTypePrefix/routeName），与推理请求的
+// 路由 model 名一致（例如 Edge/my-route）。链上路由名若已自带同前缀则去重。
+func routeModelIDOf(r cgateway.ModelRouteWithID) string {
+	prefix := routeTypePrefix(r.Data.RouteType)
+	name := strings.TrimSpace(r.Data.Name)
+	lowerName := strings.ToLower(name)
+	lowerPrefix := strings.ToLower(prefix) + "/"
+	if strings.HasPrefix(lowerName, lowerPrefix) {
+		name = name[len(lowerPrefix):]
+	}
+	return prefix + "/" + name
 }
 
 // modelMetaExtras 是模型 Meta JSON 中可选的扩展声明（供应商/运营按需填写，
@@ -70,6 +99,127 @@ func buildModelObject(e cgateway.ModelInfoWithProvider) map[string]any {
 	return obj
 }
 
+// buildRouteModelObject 构造路由条目对应的 OpenAI model 对象。路由没有独立
+// 上下文/价格字段，仅输出标准模型字段，避免暴露未对外兼容控制的路由内部字段。
+func buildRouteModelObject(r cgateway.ModelRouteWithID) map[string]any {
+	d := r.Data
+	return map[string]any{
+		"id":       routeModelIDOf(r),
+		"object":   "model",
+		"created":  d.CreatedAt,
+		"owned_by": routeTypePrefix(d.RouteType),
+	}
+}
+
+// catalogRank 与 GraphQL Models 排行依据一致：provider 累计调用次数 + 成功率。
+type catalogRank struct {
+	providerID  uint64
+	requests    uint64
+	successRate uint32
+}
+
+type catalogEntry struct {
+	id     string
+	object map[string]any
+	rank   catalogRank
+}
+
+// aggregateCatalogRouteRank 按路由成员 provider 汇总热度（同一 provider 只计一次，
+// 成功率按调用次数加权），与 GraphQL Models 的路由热度聚合规则一致。
+func aggregateCatalogRouteRank(modelIDs []uint64, ranks map[uint64]catalogRank) catalogRank {
+	seen := make(map[uint64]struct{}, len(modelIDs))
+	var requests, weighted uint64
+	for _, id := range modelIDs {
+		r, ok := ranks[id]
+		if !ok {
+			continue
+		}
+		if _, dup := seen[r.providerID]; dup {
+			continue
+		}
+		seen[r.providerID] = struct{}{}
+		requests += r.requests
+		weighted += r.requests * uint64(r.successRate)
+	}
+	if requests == 0 {
+		return catalogRank{}
+	}
+	return catalogRank{requests: requests, successRate: uint32(weighted / requests)}
+}
+
+// listCatalogEntries 构造 /v1/models 的完整可调用目录，与 GraphQL Models 一致：
+//   - 可用模型（Indexer.ListModels 已应用个人算力隧道在线 / 第三方加密 key 过滤）；
+//   - 活跃路由且至少包含一个可用成员模型（跳过空路由模板、未激活、无可用后端的路由）。
+//
+// 条目按 provider 调用次数降序、成功率降序稳定排序。
+func listCatalogEntries(ctx context.Context, idx *indexer.Indexer) ([]catalogEntry, error) {
+	models, err := idx.ListModels(ctx, indexer.GatewayModelSearchRequest{Offset: 0, Limit: 100000})
+	if err != nil {
+		return nil, err
+	}
+
+	entries := make([]catalogEntry, 0, len(models))
+	ranks := make(map[uint64]catalogRank, len(models))
+	for _, item := range models {
+		rank := catalogRank{
+			providerID:  item.Model.ProviderID,
+			requests:    item.Provider.TotalRequests,
+			successRate: item.Provider.SuccessRate,
+		}
+		ranks[item.ID] = rank
+		entries = append(entries, catalogEntry{
+			id:     modelIDOf(item),
+			object: buildModelObject(item),
+			rank:   rank,
+		})
+	}
+
+	// 路由索引未注册时（例如启动阶段/单测仅注册模型索引）只返回模型。
+	routerIdxRaw, err := idx.Get(indexer.GatewayRouterIndexName)
+	if err != nil {
+		return entries, nil
+	}
+	routerIdx, ok := routerIdxRaw.(*indexer.GatewayRouterIndex)
+	if !ok {
+		return nil, fmt.Errorf("invalid gateway router index type")
+	}
+	routes, err := routerIdx.Search(ctx, indexer.GatewayRouterSearchRequest{Offset: 0, Limit: 100000})
+	if err != nil {
+		return nil, err
+	}
+
+	for _, route := range routes {
+		d := route.Data
+		// 跳过空路由模板（不可调用的容器）。
+		if len(d.ModelIds) == 0 || !d.IsActive {
+			continue
+		}
+		availableIDs := make([]uint64, 0, len(d.ModelIds))
+		for _, modelID := range d.ModelIds {
+			if _, ok := ranks[modelID]; ok {
+				availableIDs = append(availableIDs, modelID)
+			}
+		}
+		if len(availableIDs) == 0 {
+			continue
+		}
+		entries = append(entries, catalogEntry{
+			id:     routeModelIDOf(route),
+			object: buildRouteModelObject(route),
+			rank:   aggregateCatalogRouteRank(availableIDs, ranks),
+		})
+	}
+
+	sort.SliceStable(entries, func(i, j int) bool {
+		a, b := entries[i].rank, entries[j].rank
+		if a.requests != b.requests {
+			return a.requests > b.requests
+		}
+		return a.successRate > b.successRate
+	})
+	return entries, nil
+}
+
 // ── GET /v1/models/{model}（单模型查询） ──
 
 // HandleGetModel 处理 GET /v1/models/{model}：复用 /v1/models 同一数据路径
@@ -82,8 +232,8 @@ func HandleGetModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name := strings.TrimPrefix(chi.URLParam(r, "*"), "/") // chi 通配参数可能含前导 /，剥离后与 modelIDOf 比较
-	entries, err := idx.ListModels(r.Context(), indexer.GatewayModelSearchRequest{Offset: 0, Limit: 100000})
+	name := strings.TrimPrefix(chi.URLParam(r, "*"), "/") // chi 通配参数可能含前导 /，剥离后与模型/路由 ID 比较
+	entries, err := listCatalogEntries(r.Context(), idx)
 	if err != nil {
 		GATEWAYLOG().Printf("[GATEWAY] get model failed | method=%s | path=%s | remote=%s | req_id=%s | err=%v",
 			r.Method, r.URL.Path, r.RemoteAddr, requestIDFrom(r), err)
@@ -92,9 +242,9 @@ func HandleGetModel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for _, e := range entries {
-		if modelIDOf(e) == name {
+		if e.id == name {
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(buildModelObject(e))
+			json.NewEncoder(w).Encode(e.object)
 			return
 		}
 	}
