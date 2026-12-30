@@ -211,3 +211,4 @@ namespace 为合约名（`gateway`/`gov`/...），前缀以 `NewGateway`/`NewGov
 - **编译必须用 ego 工具链，不要用 `go build` / `go run`**：`GOCACHE="$HOME/.cache/ego-go-build" ego-go build -o ./hack/build/dsecret ./main.go` → `ego sign ./hack/build/dsecret` → `OE_SIMULATION=1 ego run ./hack/build/dsecret`（一键 `./hack/build.sh`）。ego-go 自带 patch 过的 Go 工具链，与系统 go 共用 build cache 会混入不兼容目标文件（链接报 `invalid relocation ... not in [0,N)`）→ 必须用独立 GOCACHE。
 - 改动后跑 `go vet ./...` / `go test ./...` 做语法与单测检查（不产出 TEE 二进制）。
 - 信任模型：不信任单个节点，信任 TEE 硬件 + >2/3 诚实（BFT）+ DKG 门限——涉及密码学/共识路径的改动须评估对三者的影响。
+- **pre-commit 敏感信息检查**：`hack/check-secrets.sh` 扫描暂存内容（PEM 私钥头 / OpenAI·AWS·GitHub 等 token 前缀 / Bearer 长 token / 助记词与敏感变量明文赋值 / `*.key`·`.env`·SSH 私钥文件名 / 新暂存 ELF 二进制），命中即阻止提交（d326946 曾清理误提交的 proxy 证书与二进制，后又复发，故加此门禁）。每个 clone 需执行一次 `bash hack/check-secrets.sh --install`（设 `core.hooksPath=hack/git-hooks`，属本地 git 配置、不随 clone 分发）。误报 → 把路径加入脚本顶部 `ALLOWLIST`；紧急绕过 → `git commit --no-verify`（先人工确认 diff 无密钥）。

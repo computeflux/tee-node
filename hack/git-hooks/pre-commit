@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# pre-commit — 提交前敏感信息检查（私钥/token/.env/构建产物）。
+# 安装：bash hack/check-secrets.sh --install（即 git config core.hooksPath hack/git-hooks）
+# 绕过：git commit --no-verify（先人工确认 diff 中无密钥）
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+exec "$REPO_ROOT/hack/check-secrets.sh"
