@@ -203,20 +203,39 @@ func providerModelKey(provider, model string) string {
 	return strings.ToLower(provider) + "/" + strings.ToLower(model)
 }
 
-// routeKey 生成 route 内部索引 key。
-func routeKey(routeType uint16, name string) string {
-	var prefix string
+// RoutePrefix 返回路由类型对应的展示前缀（Edge/MiningPool/TEE），是路由前缀
+// 映射的唯一来源：routeKey（调度器内部 key）与 /v1/models 展示 ID 都从这里取值，
+// 避免各自维护一份映射表、对未识别路由类型的默认前缀各写各的导致两边不一致。
+// 未识别的路由类型统一回落到 "Route"。
+func RoutePrefix(routeType uint16) string {
 	switch routeType {
 	case cgateway.EdgeRoute:
-		prefix = "Edge/"
+		return "Edge"
 	case cgateway.MiningPoolRoute:
-		prefix = "MiningPool/"
+		return "MiningPool"
 	case cgateway.TEERoute:
-		prefix = "TEE/"
+		return "TEE"
 	default:
-		prefix = "route/"
+		return "Route"
 	}
-	return prefix + strings.ToLower(name)
+}
+
+// RouteModelID 构造路由对外展示 ID（Prefix/name，如 Edge/my-route），供
+// /v1/models 列表与单模型查询使用。链上路由名若已自带同前缀（大小写不敏感）
+// 则去重，避免 Edge/Edge/my-route 这类双重前缀。
+func RouteModelID(routeType uint16, name string) string {
+	prefix := RoutePrefix(routeType)
+	name = strings.TrimSpace(name)
+	lowerPrefix := strings.ToLower(prefix) + "/"
+	if strings.HasPrefix(strings.ToLower(name), lowerPrefix) {
+		name = name[len(lowerPrefix):]
+	}
+	return prefix + "/" + name
+}
+
+// routeKey 生成 route 内部索引 key。
+func routeKey(routeType uint16, name string) string {
+	return strings.ToLower(RoutePrefix(routeType)) + "/" + strings.ToLower(name)
 }
 
 // parseRoutePrefix 解析 route 前缀（大小写不敏感）。
