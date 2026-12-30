@@ -26,31 +26,11 @@ func modelIDOf(e cgateway.ModelInfoWithProvider) string {
 	return providerName + "/" + e.Model.Name
 }
 
-// routeTypePrefix 返回与路由类型对应的模型名前缀，与调度器解析路由时的前缀一致。
-func routeTypePrefix(routeType uint16) string {
-	switch routeType {
-	case cgateway.EdgeRoute:
-		return "Edge"
-	case cgateway.MiningPoolRoute:
-		return "MiningPool"
-	case cgateway.TEERoute:
-		return "TEE"
-	default:
-		return "Route"
-	}
-}
-
 // routeModelIDOf 构造路由对外 ID（RouteTypePrefix/routeName），与推理请求的
-// 路由 model 名一致（例如 Edge/my-route）。链上路由名若已自带同前缀则去重。
+// 路由 model 名一致（例如 Edge/my-route）。委托给 indexer.RouteModelID，
+// 与调度器解析路由时的前缀映射共用同一张表，避免两处各自维护后前后缀不一致。
 func routeModelIDOf(r cgateway.ModelRouteWithID) string {
-	prefix := routeTypePrefix(r.Data.RouteType)
-	name := strings.TrimSpace(r.Data.Name)
-	lowerName := strings.ToLower(name)
-	lowerPrefix := strings.ToLower(prefix) + "/"
-	if strings.HasPrefix(lowerName, lowerPrefix) {
-		name = name[len(lowerPrefix):]
-	}
-	return prefix + "/" + name
+	return indexer.RouteModelID(r.Data.RouteType, r.Data.Name)
 }
 
 // modelMetaExtras 是模型 Meta JSON 中可选的扩展声明（供应商/运营按需填写，
@@ -107,44 +87,14 @@ func buildRouteModelObject(r cgateway.ModelRouteWithID) map[string]any {
 		"id":       routeModelIDOf(r),
 		"object":   "model",
 		"created":  d.CreatedAt,
-		"owned_by": routeTypePrefix(d.RouteType),
+		"owned_by": indexer.RoutePrefix(d.RouteType),
 	}
-}
-
-// catalogRank 与 GraphQL Models 排行依据一致：provider 累计调用次数 + 成功率。
-type catalogRank struct {
-	providerID  uint64
-	requests    uint64
-	successRate uint32
 }
 
 type catalogEntry struct {
 	id     string
 	object map[string]any
-	rank   catalogRank
-}
-
-// aggregateCatalogRouteRank 按路由成员 provider 汇总热度（同一 provider 只计一次，
-// 成功率按调用次数加权），与 GraphQL Models 的路由热度聚合规则一致。
-func aggregateCatalogRouteRank(modelIDs []uint64, ranks map[uint64]catalogRank) catalogRank {
-	seen := make(map[uint64]struct{}, len(modelIDs))
-	var requests, weighted uint64
-	for _, id := range modelIDs {
-		r, ok := ranks[id]
-		if !ok {
-			continue
-		}
-		if _, dup := seen[r.providerID]; dup {
-			continue
-		}
-		seen[r.providerID] = struct{}{}
-		requests += r.requests
-		weighted += r.requests * uint64(r.successRate)
-	}
-	if requests == 0 {
-		return catalogRank{}
-	}
-	return catalogRank{requests: requests, successRate: uint32(weighted / requests)}
+	rank   indexer.Rank
 }
 
 // listCatalogEntries 构造 /v1/models 的完整可调用目录，与 GraphQL Models 一致：
@@ -159,12 +109,12 @@ func listCatalogEntries(ctx context.Context, idx *indexer.Indexer) ([]catalogEnt
 	}
 
 	entries := make([]catalogEntry, 0, len(models))
-	ranks := make(map[uint64]catalogRank, len(models))
+	ranks := make(map[uint64]indexer.Rank, len(models))
 	for _, item := range models {
-		rank := catalogRank{
-			providerID:  item.Model.ProviderID,
-			requests:    item.Provider.TotalRequests,
-			successRate: item.Provider.SuccessRate,
+		rank := indexer.Rank{
+			ProviderID:  item.Model.ProviderID,
+			Requests:    item.Provider.TotalRequests,
+			SuccessRate: item.Provider.SuccessRate,
 		}
 		ranks[item.ID] = rank
 		entries = append(entries, catalogEntry{
@@ -206,16 +156,12 @@ func listCatalogEntries(ctx context.Context, idx *indexer.Indexer) ([]catalogEnt
 		entries = append(entries, catalogEntry{
 			id:     routeModelIDOf(route),
 			object: buildRouteModelObject(route),
-			rank:   aggregateCatalogRouteRank(availableIDs, ranks),
+			rank:   indexer.AggregateRouteRank(availableIDs, ranks),
 		})
 	}
 
 	sort.SliceStable(entries, func(i, j int) bool {
-		a, b := entries[i].rank, entries[j].rank
-		if a.requests != b.requests {
-			return a.requests > b.requests
-		}
-		return a.successRate > b.successRate
+		return indexer.RankLess(entries[i].rank, entries[j].rank)
 	})
 	return entries, nil
 }

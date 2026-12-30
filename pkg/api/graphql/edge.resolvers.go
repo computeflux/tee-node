@@ -127,7 +127,7 @@ func (r *queryResolver) Models(ctx context.Context, keyword *string, minContext 
 	ranked := make([]rankedModel, 0, len(models)+len(routes))
 	// 4. 收集模型所属 provider 的调用统计，用于判断路由是否有后端并聚合路由热度。
 	// 可用性过滤（个人算力隧道在线、第三方有 APIKey）已在 Indexer.ListModels 内完成。
-	modelRanks := make(map[uint64]modelRank, len(models))
+	modelRanks := make(map[uint64]indexer.Rank, len(models))
 	for _, item := range models {
 		m := item.Model
 		p := item.Provider
@@ -136,10 +136,10 @@ func (r *queryResolver) Models(ctx context.Context, keyword *string, minContext 
 			modelIDs[i] = int(v)
 		}
 
-		rank := modelRank{
-			providerID:  m.ProviderID,
-			requests:    p.TotalRequests,
-			successRate: p.SuccessRate,
+		rank := indexer.Rank{
+			ProviderID:  m.ProviderID,
+			Requests:    p.TotalRequests,
+			SuccessRate: p.SuccessRate,
 		}
 		modelRanks[item.ID] = rank
 		ranked = append(ranked, rankedModel{
@@ -231,7 +231,7 @@ func (r *queryResolver) Models(ctx context.Context, keyword *string, minContext 
 		}
 
 		ranked = append(ranked, rankedModel{
-			rank: aggregateRouteRank(d.ModelIds, modelRanks),
+			rank: indexer.AggregateRouteRank(d.ModelIds, modelRanks),
 			item: &model.ModelInfoWithProvider{
 				ID: int(route.ID),
 				Route: &model.RouteInfo{
