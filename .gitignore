@@ -101,3 +101,6 @@ hack/build/eth2uniaddr
 # ego sign 产物（签名注入二进制，本地构建生成）
 hack/build/*.sig
 hack/build/proxy/*
+# nodeproxy 部署产物（私钥/证书/二进制），严禁入库；d326946 曾清理过一次误提交
+hack/build/proxy-main/
+hack/build/*/certs/
