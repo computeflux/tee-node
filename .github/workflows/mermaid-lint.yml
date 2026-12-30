@@ -1,0 +1,19 @@
+name: mermaid-lint
+
+on:
+  push:
+    branches: [main]
+    paths: ["**/*.md", ".github/workflows/mermaid-lint.yml"]
+  pull_request:
+    paths: ["**/*.md", ".github/workflows/mermaid-lint.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mermaid-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jasonworden/mermaid-lint-action@0b6789f8538285cad949c039ae06e4656a2dbc5e # v1.7.0

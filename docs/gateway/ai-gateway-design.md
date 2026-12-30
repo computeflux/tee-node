@@ -225,7 +225,7 @@ flowchart TB
         Gem["Gemini API"]
     end
 
-    Client["App 客户端"] -->| "Bearer tee_xxx..." | TEE
+    Client["App 客户端"] -->|"Bearer tee_xxx..."| TEE
     TEE --> Pebble
     TEE --> Logs
     TEE --> Gateway
