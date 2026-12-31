@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -31,6 +32,14 @@ import (
 )
 
 var DefaultChainUrl string = "ws://wetee-node.worker-addon.svc.cluster.local:9944"
+
+// 账户初始化模式（TEE_NODE_ACCOUNT_INIT=1）的 JSON 输出标记：
+// stdout 可能混有日志噪声，调用方（如 tee-node-loader）按标记截取中间 JSON。
+// ⚠️ 字符串与 apps/tee-node-loader/internal/nodeinit/account.go 的解析标记耦合，修改需同步。
+const (
+	AccountJSONBegin = "===TEE_NODE_ACCOUNT_JSON_BEGIN==="
+	AccountJSONEnd   = "===TEE_NODE_ACCOUNT_JSON_END==="
+)
 
 func main() {
 	// 获取环境变量
@@ -83,6 +92,23 @@ func main() {
 	util.LogWithYellow("ETH Address", nodePriv.ToSecp256k1Signer().EthAddress())
 	util.LogWithYellow("BLS12381 Key", hex.EncodeToString(nodePriv.GetPublicForSuite(crypto.SuiteBLS12381).Byte()))
 	util.LogWithYellow("P2P Key", p2pKey.GetPublicForSuite(crypto.SuiteEd25519).SS58())
+
+	// 账户初始化模式：只生成/加载 TEE 密封身份密钥，输出带标记的 JSON 后退出——
+	// 不连主链、不起子网服务（避免无余额时 map_account 失败导致的崩溃循环）。
+	// 供外部工具（tee-node-loader 向导「初始化节点账户」）获取节点中继链账户引导充值；
+	// 密封密钥落在同一 token_chain_data/config，后续正式运行直接加载同一身份。
+	if util.GetEnv("TEE_NODE_ACCOUNT_INIT", "") == "1" {
+		_ = db.Close() // os.Exit 跳过 defer，这里显式关闭 DB
+		b, jerr := json.MarshalIndent(crypto.BuildAccountIdentity(nodePriv, p2pKey), "", "  ")
+		if jerr != nil {
+			fmt.Println("Account init error:", jerr)
+			os.Exit(1)
+		}
+		fmt.Println(AccountJSONBegin)
+		fmt.Println(string(b))
+		fmt.Println(AccountJSONEnd)
+		os.Exit(0)
+	}
 
 	chainConfig := config.GetMainChainConfig(chainEnv)
 	if chainConfig == nil {

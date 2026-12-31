@@ -98,6 +98,10 @@
         {
             "name": "VALIDATOR_PROXY_URLS",
             "fromHost": true
+        },
+        {
+            "name": "TEE_NODE_ACCOUNT_INIT",
+            "fromHost": true
         }
     ],
     "files": [
