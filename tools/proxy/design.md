@@ -382,7 +382,7 @@ Zed/客户端 ──HTTPS(TLS 在 VPS 终结)──▶ VPS:8443 [proxy-server L7
 
 - `19000/tcp 走 agent 隧道`：节点无公网 IP，必须由 agent 代为拨节点本机 `127.0.0.1:19000`；元数据帧新增私有 TLV `0xE2` 携带目标 `host:port`，缺省时仍走原 L7 HTTP 路径（与旧 agent 兼容；raw 转发需要新 agent）。agent 侧只允许回环目标，其他目标需用 `NP_FORWARD_TARGETS` 白名单（默认 `127.0.0.1:19000`；若 tee-node 在 Docker 容器中且 19000 未发布，需设为容器 IP:19000，如 `172.17.0.2:19000`）。
 - **19001/udp 必须由 VPS 直接应答，不能隧道转发到节点**：若经隧道转发，节点只能看到 VPS/agent 的源地址，无法用于 NAT 穿透。
-- 部署：`hack/nodeproxy-deploy.sh`（main 环境，经 `nodeproxy-deploy-to-main.sh`）生成的 `server.yaml` 已包含 `local-tunnel`(19000/tcp) 与 `stun`(19001/udp)；VPS 防火墙/安全组需放行 TCP 19000 与 UDP 19001。
+- 部署：`hack/nodeproxy-deploy.sh`（NP_ENV 默认 main）生成的 `server.yaml` 已包含 `local-tunnel`(19000/tcp) 与 `stun`(19001/udp)；VPS 防火墙/安全组需放行 TCP 19000 与 UDP 19001。
 - 测试：`internal/stunlite` 单测（IPv4/IPv6 反射与解析）、`integration_test.go` 的 `TestPortForwardTCP` / `TestPortForwardSTUN`、协议 `Target` TLV 往返。
 
 ## 13. 按域名拆分流量（vhosts）与业务口多证书池（2026-12-30）
@@ -394,7 +394,7 @@ Zed/客户端 ──HTTPS(TLS 在 VPS 终结)──▶ VPS:8443 [proxy-server L7
 ```yaml
 nodes:
   - { id: node-cn-01,   region: cn }   # 主 agent（api 域名）
-  - { id: test-node-01, region: cn }   # 第二 agent（test-api 域名；deploy-agent-extra 安装）
+  - { id: test-node-01, region: cn }   # 第二 agent（test-api 域名；deploy-test-agent 安装）
 vhosts:
   - domain: api.example.com        # Host 精确匹配（Resolve 归一化小写/去首尾空白）
     nodes: [node-cn-01]            # 该域名可选节点白名单（必须出现在 nodes[] 中）
@@ -417,7 +417,7 @@ business_tls:
 
 测试：`registry_test.go` 的 `TestPickInAllowSet`、`config_test.go` 的 `TestVHostConfigValidation`、`integration_test.go` 的 `TestVHostDomainRouting`（专属节点/归一化/未命中回退/域名隔离 503）与 `TestBusinessTLSPoolServes`。
 
-合并迁移方案（test VPS 下线，2026-12-30 定）：**一个 server、两个 agent 各自建立独立隧道**——api.computeflux.ai→node-01（主 agent）、test-api.computeflux.ai→test-node-01（第二 agent：`deploy-agent-extra` 安装 nodeproxy-agent-extra.service，配置目录 /etc/nodeproxy-extra，二进制 /usr/local/bin/proxy-agent-extra——与主 agent 的 /usr/local/bin/proxy-agent 独立、部署互不影响；证书由主 CA 重签 CN=test-node-01，故无需 CA 合并；回源默认仍是同一台 tee-node（sgx:30152），`NP_EXTRA_LOCAL_TARGET` 可改指不同节点）；server 端 nodes[] 两条目 + `vhosts` 各域指向专属节点 + `business_tls.certs` 池（api LE + test-api LE）+ `listen_extra: [":443"]`（test-api 客户端走无端口 443，dapp/监控零改动）；部署脚本（main 环境）已把这些**内置为默认**、零环境变量（仍可用 `NP_VHOSTS` / `NP_LISTEN_EXTRA` / `NP_PUBLIC_TLS_EXTRA_CERT/KEY` 覆盖，`NP_EXTRA_DOMAIN=""` 关闭合并；第二域名证书默认取 `hack/ssl/test/<域名>-{fullchain,privkey}.pem`），server.yaml 先本地渲染并过 YAML 自检再写 VPS；**各组件部署相互独立**：`deploy-server` 只部署 server（不连带安装任何 agent），agent 分别用 `deploy-agent` / `deploy-agent-extra` 安装，无链式 full-deploy 命令（原 `deploy` 已移除，误用会报错提示）；原 test profile（computefluxtest / deploy-to-test.sh）已移除。**test VPS 关机前还需处置**：certbot（test-api.computeflux.ai 证书续期 timer 在该机，需迁移续期链路）、actives.service(:9100)、minishop-ssr(:3001)。
+合并迁移方案（test VPS 下线，2026-12-30 定）：**一个 server、两个 agent 各自建立独立隧道**——api.computeflux.ai→node-01（主 agent）、test-api.computeflux.ai→test-node-01（第二 agent：`deploy-test-agent` 安装 nodeproxy-agent-test.service，配置目录 /etc/nodeproxy-test，二进制 /usr/local/bin/proxy-agent-test——与主 agent 的 /usr/local/bin/proxy-agent 独立、部署互不影响；证书由主 CA 重签 CN=test-node-01，故无需 CA 合并；回源默认仍是同一台 tee-node（sgx:30152），`NP_TEST_LOCAL_TARGET` 可改指不同节点）；server 端 nodes[] 两条目 + `vhosts` 各域指向专属节点 + `business_tls.certs` 池（api LE + test-api LE）+ `listen_extra: [":443"]`（test-api 客户端走无端口 443，dapp/监控零改动）；部署脚本（main 环境）已把这些**内置为默认**、零环境变量（仍可用 `NP_VHOSTS` / `NP_LISTEN_EXTRA` / `NP_PUBLIC_TLS_TEST_CERT/KEY` 覆盖，`NP_TEST_DOMAIN=""` 关闭合并；第二域名证书默认取 `hack/ssl/test/<域名>-{fullchain,privkey}.pem`），server.yaml 先本地渲染并过 YAML 自检再写 VPS；**各组件部署相互独立**：`deploy-server` 只部署 server（不连带安装任何 agent），agent 分别用 `deploy-main-agent` / `deploy-test-agent` 安装，无链式 full-deploy 命令（原 `deploy` 已移除，误用会报错提示）；原 test profile（computefluxtest / deploy-to-test.sh）已移除。**test VPS 关机前还需处置**：certbot（test-api.computeflux.ai 证书续期 timer 在该机，需迁移续期链路）、actives.service(:9100)、minishop-ssr(:3001)。
 
 ## 14. 可插拔隧道信道：TCP+yamux / QUIC(UDP)（2026-12-30）
 
@@ -435,8 +435,8 @@ business_tls:
 | 位置 | 旋钮 | 说明 |
 |------|------|------|
 | server.yaml | `tunnel_udp_listen: ":7000"` | 可选；配置后额外监听 UDP 上的 QUIC 隧道（可与 TCP 同端口号，独立 socket）；缺省空 = 仅 TCP |
-| agent.env | `NP_SERVER_URLS` 条目 scheme | 裸 `host:port`=TCP（旧行为）/ `quic://host:port`（别名 `udp://`）/ `tcp://`；多地址可混信道互备（如 QUIC 优先、TCP 兜底） |
-| 部署脚本 | `NP_TUNNEL_UDP`（默认 1）、`NP_TUNNEL_TRANSPORT`（默认 tcp） | server 渲染 tunnel_udp_listen；agent 写 agent.env 时 quic → URL 自动加 `quic://` scheme |
+| agent.env | `NP_SERVER_URLS` 条目 scheme | 裸 `host:port`=TCP（旧行为）/ `quic://host:port`（别名 `udp://`）/ `tcp://`；多地址按**偏好顺序**使用：排前面的优先建会话、失败自动落下一个，会话结束后回到头部重试（主信道恢复后自动接管，无需人工干预） |
+| 部署脚本 | `NP_TUNNEL_UDP`（默认 1）、`NP_TUNNEL_TRANSPORT`（默认 quic） | server 渲染 tunnel_udp_listen；agent 写 agent.env 的 URL 列表：quic=`quic://url,url`（UDP 为主 TCP 兜底）/ tcp=裸 url（纯 TCP 旧行为）/ quic-only=单 `quic://url`（无兜底，实验用） |
 
 ### 安全与参数
 
@@ -447,7 +447,7 @@ business_tls:
 ### 观测与 A/B 测试
 
 - server 日志 `agent registered … transport=tcp|quic`；`Server.NodeTransport(id)`（测试/运维观测）；agent「registered」日志带 transport。
-- A/B runbook：① `deploy-server`（默认双信道监听，安全组放行 UDP 7000）→ ② `NP_TUNNEL_TRANSPORT=quic bash hack/nodeproxy-deploy-to-main.sh deploy-agent[-extra]` → ③ 对比 TTFB：`curl -sk -o /dev/null -w 'ttfb=%{time_starttransfer}s\n' https://api.computeflux.ai:8443/v1/models`（多次取 p50/p95）；回退只需 `NP_TUNNEL_TRANSPORT=tcp` 重新部署 agent，两信道可长期共存。
+- A/B runbook：① `deploy-server`（默认双信道监听，安全组放行 UDP 7000）→ ② 默认即 QUIC 优先（`NP_TUNNEL_TRANSPORT=quic` 写入 `quic://url,url`），直接 `bash hack/nodeproxy-deploy.sh deploy-main-agent` / `deploy-test-agent` 即可 → ③ 对比 TTFB：`curl -sk -o /dev/null -w 'ttfb=%{time_starttransfer}s\n' https://api.computeflux.ai:8443/v1/models`（多次取 p50/p95）；回退只需 `NP_TUNNEL_TRANSPORT=tcp` 重新部署 agent（纯 TCP），两信道可长期共存。
 
 测试：`tunnelx_test.go`（yamux/QUIC 适配器 512KB 回声、deadline、Close 语义、注册窗口超时）；`integration_test.go` 的 `TestEndToEndOverQUIC`（node-a 经 quic:// 注册并承载业务口请求 + raw 端口转发，node-b 保持 TCP，双信道混跑路由验证）；`config_test.go` 的 `TestTunnelUDPListenValidation`；`agent_test.go` 的 `TestSplitServerURL`。
 

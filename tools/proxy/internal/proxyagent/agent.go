@@ -5,7 +5,9 @@
 // 零入站端口。
 //
 // 隧道信道可配置：NP_SERVER_URLS 条目支持 "host:port"（默认 TCP+yamux）
-// 与 "quic://host:port"（QUIC over UDP，别名 udp://），多地址可混用互备。
+// 与 "quic://host:port"（QUIC over UDP，别名 udp://）。多地址按**偏好顺序**
+// 使用：优先用排在前面的地址建会话，拨不通自动落到下一个；主信道恢复后
+// 下次重连自动接管（如 "quic://primary,tcp-backup" = UDP 为主、TCP 兜底）。
 package proxyagent
 
 import (
@@ -36,8 +38,10 @@ var ErrConfigRejected = errors.New("agent: rejected by server")
 
 // Config agent 配置（cmd 侧从 NP_* 环境变量构建）。
 type Config struct {
-	// ServerURLs 隧道地址，逗号分隔多地址互备；条目可带信道 scheme：
-	// "host:port"（默认 TCP+yamux）/ "tcp://host:port" / "quic://host:port"（QUIC over UDP）。
+	// ServerURLs 隧道地址，逗号分隔，按**偏好顺序**使用（排前面的优先；
+	// 拨不通自动落到下一个，主信道恢复后下次重连自动接管）。
+	// 条目可带信道 scheme："host:port"（默认 TCP+yamux）/ "tcp://host:port" /
+	// "quic://host:port"（QUIC over UDP）。如 "quic://h:7000,h:7000" = UDP 为主 TCP 兜底。
 	ServerURLs  []string
 	NodeID      string // 必须与 server.yaml nodes[].id 及证书 CN 一致
 	LocalTarget string // 本机 tee-node 地址（host:port，明文 HTTP 回源），如 127.0.0.1:30152
@@ -92,7 +96,9 @@ func (c *Config) Resolve() error {
 	return nil
 }
 
-// Run 维持到 proxy-server 的会话，断线指数退避重连，阻塞直到 ctx 取消。
+// Run 维持到 proxy-server 的会话，阻塞直到 ctx 取消。重连策略：每次从
+// ServerURLs 头部按偏好顺序尝试（主信道优先、失败自动落兜底）；整轮全部
+// 失败才指数退避（1s→30s 封顶）。
 func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	if err := cfg.Resolve(); err != nil {
 		return err
@@ -121,22 +127,23 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 
 	backoff := time.Second
 	const maxBackoff = 30 * time.Second
-	urlIdx := 0
 	for {
 		if ctx.Err() != nil {
 			return nil
 		}
-		url := cfg.ServerURLs[urlIdx%len(cfg.ServerURLs)]
-		urlIdx++
-
-		err := runSession(ctx, url, baseTLS, cfg, logger)
-		if errors.Is(err, ErrConfigRejected) {
-			return err
+		// 按偏好顺序尝试：第一个能建会话的 URL 即当前信道；会话结束后回到
+		// 头部重试——主信道（如 QUIC）恢复后自动接管，无需人工干预。
+		for _, url := range cfg.ServerURLs {
+			err := runSession(ctx, url, baseTLS, cfg, logger)
+			if errors.Is(err, ErrConfigRejected) {
+				return err
+			}
+			if ctx.Err() != nil {
+				return nil
+			}
+			logger.Warn("session ended, trying next url", "server", url, "err", errString(err))
 		}
-		if ctx.Err() != nil {
-			return nil
-		}
-		logger.Warn("session ended, reconnecting", "server", url, "err", errString(err), "backoff", backoff.String())
+		logger.Warn("all server urls failed, backing off", "backoff", backoff.String())
 		select {
 		case <-ctx.Done():
 			return nil
