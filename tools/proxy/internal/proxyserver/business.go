@@ -9,12 +9,12 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/computeflux/nodeproxy/internal/protocol"
 	"github.com/computeflux/nodeproxy/internal/registry"
-	"github.com/libp2p/go-yamux/v5"
 )
 
 // ErrNoHealthyNode 目标地域无健康节点（fallback 关闭或全部被排除）。
@@ -33,13 +33,15 @@ type metaCtxKey struct{}
 // reqMeta 请求级元数据：真实客户端地址 / 地域 / 请求 ID 等。
 // nodeID 由 dialTunnel 选节点后回填（同一 goroutine 链，仅供日志读取）。
 type reqMeta struct {
-	clientIP  string
-	srcIP     net.IP
-	srcPort   uint16
-	region    string
-	scheme    string // http / https（X-Forwarded-Proto）
-	requestID [16]byte
-	nodeID    string
+	clientIP   string
+	srcIP      net.IP
+	srcPort    uint16
+	region     string
+	scheme     string          // http / https（X-Forwarded-Proto）
+	domain     string          // 请求 Host（小写、去端口）：vhost 匹配键 + 日志标识
+	vhostNodes map[string]bool // vhost 命中 → 可选节点白名单（nil = 全局 GeoIP 路由）
+	requestID  [16]byte
+	nodeID     string
 }
 
 func withMeta(ctx context.Context, m *reqMeta) context.Context {
@@ -79,13 +81,24 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.TLS != nil {
 		scheme = "https"
 	}
+
+	// 按域名拆分：Host 精确匹配（归一化小写、去端口）→ 限定本请求可选节点集；
+	// 未命中任何 vhost → 走原有全局 GeoIP 路由（vhostNodes 保持 nil）。
+	domain := strings.ToLower(strings.TrimSpace(r.Host))
+	if h, _, err := net.SplitHostPort(domain); err == nil {
+		domain = strings.ToLower(h)
+	}
 	meta := &reqMeta{
 		clientIP:  host,
 		srcIP:     ip,
 		srcPort:   uint16(port),
 		region:    s.resolver.RegionFor(ip),
 		scheme:    scheme,
+		domain:    domain,
 		requestID: protocol.NewConnID(),
+	}
+	if nodes, ok := s.vhosts[domain]; ok {
+		meta.vhostNodes = nodes
 	}
 
 	sw := &statusWriter{ResponseWriter: w}
@@ -94,6 +107,7 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("http",
 		"conn", hex.EncodeToString(meta.requestID[:]),
 		"client_ip", host,
+		"domain", meta.domain,
 		"method", r.Method,
 		"path", r.URL.Path,
 		"status", sw.status,
@@ -112,16 +126,18 @@ func (s *Server) buildProxy() *httputil.ReverseProxy {
 		FlushInterval: -1,
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			region := ""
+			domain := ""
 			if m := metaFrom(r.Context()); m != nil {
 				region = m.region
+				domain = m.domain
 			}
 			if errors.Is(err, ErrNoHealthyNode) {
-				s.log.Warn("no healthy node", "region", region,
+				s.log.Warn("no healthy node", "region", region, "domain", domain,
 					"method", r.Method, "path", r.URL.Path)
 				http.Error(w, "service unavailable", http.StatusServiceUnavailable)
 				return
 			}
-			s.log.Error("proxy error", "err", err.Error(), "region", region,
+			s.log.Error("proxy error", "err", err.Error(), "region", region, "domain", domain,
 				"method", r.Method, "path", r.URL.Path)
 			http.Error(w, "bad gateway", http.StatusBadGateway)
 		},
@@ -165,10 +181,11 @@ func (s *Server) director(outreq *http.Request) {
 	outreq.Host = "" // 上游 Host 头改用 URL.Host（agent 侧会重置为本地目标）
 }
 
-// dialTunnel Transport 的 DialContext：按请求地域选健康节点并开 yamux
+// dialTunnel Transport 的 DialContext：按请求地域选健康节点并开隧道
 // stream（失败排除该节点重试，最多 3 次，与旧 L4 dialNode 同语义）。
 // 成功后先写元数据帧（真实客户端地址 + connID，供 agent 侧审计日志对账），
-// 再把 stream 作为 net.Conn 交给 Transport 跑 HTTP/1.1。
+// 再把 stream 作为 net.Conn 交给 Transport 跑 HTTP/1.1。节点信道（TCP+yamux
+// 或 QUIC）对调用方透明：registry 存的是 tunnelx.Session。
 //
 // 注意：Transport 拨号用的 ctx「保留请求 values 但脱离其取消信号」
 // （net/http getConn 的 WithoutCancel 语义），故此处能读到请求元数据，
@@ -183,24 +200,26 @@ func (s *Server) dialTunnel(ctx context.Context, network, addr string) (net.Conn
 	exclude := make(map[string]bool)
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
-		node := s.reg.Pick(meta.region, s.fallbackCross, exclude)
+		node := s.reg.PickIn(meta.vhostNodes, meta.region, s.fallbackCross, exclude)
 		if node == nil {
 			if lastErr != nil {
 				return nil, lastErr
 			}
-			return nil, fmt.Errorf("%w (region=%s)", ErrNoHealthyNode, meta.region)
+			return nil, fmt.Errorf("%w (region=%s domain=%s)", ErrNoHealthyNode, meta.region, meta.domain)
 		}
 
 		dctx, cancel := context.WithTimeout(ctx, s.streamDialTimeout)
 		stream, err := node.Session.OpenStream(dctx)
 		cancel()
 		if err != nil {
+			s.noteOpenStreamResult(node.ID, err) // 连续失败达阈值 → 自愈回收 session
 			s.log.Warn("open stream failed", "conn", hexID,
 				"node", node.ID, "attempt", attempt, "err", err)
 			exclude[node.ID] = true
 			lastErr = fmt.Errorf("open stream to %s: %w", node.ID, err)
 			continue
 		}
+		s.noteOpenStreamResult(node.ID, nil)
 
 		mf := protocol.MetaFrame{
 			ConnID:    meta.requestID,
@@ -218,22 +237,22 @@ func (s *Server) dialTunnel(ctx context.Context, network, addr string) (net.Conn
 
 		meta.nodeID = node.ID
 		node.IncrConns()
-		return &nodeConn{Stream: stream, node: node}, nil
+		return &nodeConn{Conn: stream, node: node}, nil
 	}
 	return nil, lastErr
 }
 
-// nodeConn 包装 yamux stream：Transport 用完 Close 时同步递减节点
+// nodeConn 包装隧道 stream：Transport 用完 Close 时同步递减节点
 // 在途连接数（Pick 的最少连接负载均衡依赖它）。
 type nodeConn struct {
-	*yamux.Stream
+	net.Conn
 	node *registry.NodeState
 	once sync.Once
 }
 
 func (c *nodeConn) Close() error {
 	c.once.Do(func() { c.node.DecrConns() })
-	return c.Stream.Close()
+	return c.Conn.Close()
 }
 
 // statusWriter 捕获响应状态码与字节数，供请求日志使用。

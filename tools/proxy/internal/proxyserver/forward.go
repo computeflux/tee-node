@@ -140,9 +140,11 @@ func (s *Server) handleForwardConn(client net.Conn, fwd PortForwardConfig, liste
 	stream, err := node.Session.OpenStream(dctx)
 	cancel()
 	if err != nil {
+		s.noteOpenStreamResult(fwd.Node, err) // 连续失败达阈值 → 自愈回收 session
 		s.log.Warn("port_forward open stream failed", "conn", hexID, "name", fwd.Name, "node", node.ID, "err", err)
 		return
 	}
+	s.noteOpenStreamResult(fwd.Node, nil)
 
 	dstPort := uint16(0)
 	if _, ps, err := net.SplitHostPort(listenAddr); err == nil {

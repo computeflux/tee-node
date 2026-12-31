@@ -15,24 +15,25 @@ import (
 
 	"github.com/computeflux/nodeproxy/internal/pipe"
 	"github.com/computeflux/nodeproxy/internal/protocol"
-	"github.com/libp2p/go-yamux/v5"
 )
 
-// streamListener 把一串 yamux stream（每条 = 一个客户端请求连接）适配成
-// http.Server 可 Serve 的 net.Listener。ch 只写不关（关闭用 done 信号），
-// 避免向已关闭 channel 发送导致 panic。
+// streamListener 把一串隧道 stream（每条 = 一个客户端请求连接；TCP+yamux
+// 或 QUIC 均可）适配成 http.Server 可 Serve 的 net.Listener。
+// ch 只写不关（关闭用 done 信号），避免向已关闭 channel 发送导致 panic。
 type streamListener struct {
 	ch   chan net.Conn
 	done chan struct{}
 	once sync.Once
+	addr streamAddr
 }
 
-// newStreamListener 构建监听器（ch / done 必须同时初始化，
-// 否则 Close 会 panic: close of nil channel）。
-func newStreamListener() *streamListener {
+// newStreamListener 构建监听器（transport 仅用于 Addr 日志标识：tcp/quic；
+// ch / done 必须同时初始化，否则 Close 会 panic: close of nil channel）。
+func newStreamListener(transport string) *streamListener {
 	return &streamListener{
 		ch:   make(chan net.Conn, 256),
 		done: make(chan struct{}),
+		addr: streamAddr{network: transport},
 	}
 }
 
@@ -50,19 +51,19 @@ func (l *streamListener) Close() error {
 	return nil
 }
 
-func (l *streamListener) Addr() net.Addr { return streamAddr{} }
+func (l *streamListener) Addr() net.Addr { return l.addr }
 
-type streamAddr struct{}
+type streamAddr struct{ network string }
 
-func (streamAddr) Network() string { return "yamux" }
-func (streamAddr) String() string  { return "yamux-stream" }
+func (a streamAddr) Network() string { return a.network }
+func (a streamAddr) String() string  { return a.network + "-stream" }
 
 // feedStream 读取元数据帧（真实客户端地址 + connID，与 server 侧审计日志
 // 对账），然后把 stream 喂入 listener 交给 http.Server 服务。
 // 若元数据帧带 Target（raw TCP 端口转发，如 19000），则不经 HTTP，
 // 直接拨节点本机目标做双向盲管道。
-// 移交后 stream 归 http.Server 所有（session 结束时随 yamux 一起关闭）。
-func feedStream(ctx context.Context, st *yamux.Stream, l *streamListener, cfg Config, logger *slog.Logger) {
+// 移交后 stream 归 http.Server 所有（session 结束时随隧道一起关闭）。
+func feedStream(ctx context.Context, st net.Conn, l *streamListener, cfg Config, logger *slog.Logger) {
 	mf, _, err := protocol.ReadMetaFrame(st)
 	if err != nil {
 		logger.Warn("bad meta frame", "err", err)
@@ -90,7 +91,7 @@ func feedStream(ctx context.Context, st *yamux.Stream, l *streamListener, cfg Co
 
 // handleForwardStream 处理 raw TCP 端口转发流：校验目标 → 拨本机目标 →
 // 双向盲管道。目标默认只允许回环，其他需在 NP_FORWARD_TARGETS 白名单中。
-func handleForwardStream(ctx context.Context, st *yamux.Stream, mf *protocol.MetaFrame, hexID string, cfg Config, logger *slog.Logger) {
+func handleForwardStream(ctx context.Context, st net.Conn, mf *protocol.MetaFrame, hexID string, cfg Config, logger *slog.Logger) {
 	defer st.Close()
 
 	if err := validateForwardTarget(mf.Target, cfg.AllowedForwardTargets); err != nil {

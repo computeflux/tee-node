@@ -3,6 +3,7 @@ package proxyserver_test
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/computeflux/nodeproxy/internal/proxyserver"
 	"github.com/computeflux/nodeproxy/internal/testutil"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 // TestTunnelRegistrationTimeout 验证：完成 mTLS 握手但一直不注册/不开控制流的
@@ -75,6 +77,31 @@ func TestTunnelRegistrationTimeout(t *testing.T) {
 }
 
 // TestConfigResolveValidation 覆盖配置校验分支。
+// TestTunnelUDPListenValidation 验证可选的 QUIC(UDP) 隧道口配置：
+// 缺省空 = 仅 TCP；合法值通过并保留；非法值报错；YAML 字段名往返。
+func TestTunnelUDPListenValidation(t *testing.T) {
+	dir := t.TempDir()
+	certs := testutil.WriteCerts(t, dir, []string{"IP:127.0.0.1"}, []string{"node-a"})
+
+	c := testServerConfig(certs)
+	require.NoError(t, c.Resolve()) // 缺省空 = 仅 TCP 隧道
+
+	c.TunnelUDPListen = "127.0.0.1:7001"
+	require.NoError(t, c.Resolve())
+	require.Equal(t, "127.0.0.1:7001", c.TunnelUDPListen)
+
+	// 与 TCP tunnel_listen 同端口号合法（TCP/UDP 是独立 socket）
+	c.TunnelUDPListen = c.TunnelListen
+	require.NoError(t, c.Resolve())
+
+	c.TunnelUDPListen = ":nope"
+	require.Error(t, c.Resolve())
+
+	var c2 proxyserver.Config
+	require.NoError(t, yaml.Unmarshal([]byte("tunnel_udp_listen: \":7001\"\n"), &c2))
+	require.Equal(t, ":7001", c2.TunnelUDPListen)
+}
+
 func TestConfigResolveValidation(t *testing.T) {
 	dir := t.TempDir()
 	certs := testutil.WriteCerts(t, dir, []string{"IP:127.0.0.1"}, []string{"node-a"})
@@ -179,4 +206,132 @@ func TestNewRejectsBadPublicAddrPort(t *testing.T) {
 	base.PublicAddr = "127.0.0.1:notaport"
 	_, err = proxyserver.New(base, &stubResolver{}, testLogger())
 	require.Error(t, err)
+}
+
+// TestVHostConfigValidation 覆盖 vhosts 与 business_tls.certs 的校验/归一化分支。
+func TestVHostConfigValidation(t *testing.T) {
+	dir := t.TempDir()
+	certs := testutil.WriteCerts(t, dir, []string{"IP:127.0.0.1"}, []string{"node-a", "node-b"})
+	base := testServerConfig(certs)
+
+	// 合法 vhosts + 域名归一化（小写 / 去首尾空白）
+	ok := base
+	ok.VHosts = []proxyserver.VHostConfig{
+		{Domain: " API.Example.com ", Nodes: []string{"node-a"}},
+		{Domain: "test-api.example.com", Nodes: []string{"node-b", "node-a"}},
+	}
+	require.NoError(t, ok.Resolve())
+	require.Equal(t, "api.example.com", ok.VHosts[0].Domain)
+
+	mut := func(f func(*proxyserver.Config)) {
+		c := base
+		f(&c)
+		require.Error(t, c.Resolve())
+	}
+	mut(func(c *proxyserver.Config) {
+		c.VHosts = []proxyserver.VHostConfig{{Nodes: []string{"node-a"}}} // 空域名
+	})
+	mut(func(c *proxyserver.Config) {
+		c.VHosts = []proxyserver.VHostConfig{{Domain: "a.com"}, {Domain: "A.COM"}} // 重复（大小写不敏感）
+	})
+	mut(func(c *proxyserver.Config) {
+		c.VHosts = []proxyserver.VHostConfig{{Domain: "a.com"}} // 空 nodes
+	})
+	mut(func(c *proxyserver.Config) {
+		c.VHosts = []proxyserver.VHostConfig{{Domain: "a.com", Nodes: []string{"node-z"}}} // 未知节点
+	})
+	mut(func(c *proxyserver.Config) {
+		c.BusinessTLS = proxyserver.BusinessTLSConfig{
+			Cert: certs.ServerCertFile, Key: certs.ServerKeyFile,
+			Certs: []proxyserver.CertPairConfig{{Cert: certs.ServerCertFile, Key: certs.ServerKeyFile}},
+		} // cert/key 与 certs 互斥
+	})
+	mut(func(c *proxyserver.Config) {
+		c.BusinessTLS = proxyserver.BusinessTLSConfig{
+			Certs: []proxyserver.CertPairConfig{{Cert: certs.ServerCertFile}}, // 缺 key
+		}
+	})
+
+	// 合法多证书池
+	good := base
+	good.BusinessTLS = proxyserver.BusinessTLSConfig{Certs: []proxyserver.CertPairConfig{
+		{Cert: certs.ServerCertFile, Key: certs.ServerKeyFile},
+		{Cert: certs.ServerCertFile, Key: certs.ServerKeyFile},
+	}}
+	require.NoError(t, good.Resolve())
+}
+
+// TestListenExtraConfigValidation 覆盖 listen_extra 的校验分支。
+func TestListenExtraConfigValidation(t *testing.T) {
+	dir := t.TempDir()
+	certs := testutil.WriteCerts(t, dir, []string{"IP:127.0.0.1"}, []string{"node-a"})
+	base := testServerConfig(certs)
+
+	ok := base
+	ok.ListenExtra = []string{"127.0.0.1:8443", ":9443"}
+	require.NoError(t, ok.Resolve())
+
+	bad := func(f func(*proxyserver.Config)) {
+		c := base
+		f(&c)
+		require.Error(t, c.Resolve())
+	}
+	bad(func(c *proxyserver.Config) { c.ListenExtra = []string{c.Listen} }) // 与 listen 重复
+	bad(func(c *proxyserver.Config) {
+		c.ListenExtra = []string{"127.0.0.1:8443", "127.0.0.1:8443"} // 彼此重复
+	})
+	bad(func(c *proxyserver.Config) { c.ListenExtra = []string{"notanaddr"} })
+	bad(func(c *proxyserver.Config) { c.ListenExtra = []string{"127.0.0.1:99999"} })
+}
+
+// TestConfigYAMLRoundTrip 用真实 YAML 文本验证 server.yaml 的 vhosts / listen_extra /
+// business_tls.certs 字段能被 yaml.v3 正确解析进 Config 并通过 Resolve——防部署脚本
+// 渲染结果与 Go 结构体 tag 脱节（如 vhost 条目误挂到 nodes 列表下）。
+func TestConfigYAMLRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	certs := testutil.WriteCerts(t, dir, []string{"IP:127.0.0.1"}, []string{"node-a"})
+
+	text := fmt.Sprintf(`
+listen: "127.0.0.1:8443"
+listen_extra:
+  - ":443"
+tunnel_listen: "127.0.0.1:7000"
+public_addr: "api.example.com:8443"
+business_tls:
+  certs:
+    - { cert: %s, key: %s }
+    - { cert: %s, key: %s }
+geoip:
+  mode: cidr
+policy:
+  fallback: cross
+nodes:
+  - { id: node-a, region: cn }
+  - { id: node-b, region: cn }
+
+vhosts:
+  - domain: api.example.com
+    nodes: [node-a]
+  - domain: test-api.example.com
+    nodes: [node-b]
+
+tls:
+  ca:   %s
+  cert: %s
+  key:  %s
+`, certs.ServerCertFile, certs.ServerKeyFile,
+		certs.ServerCertFile, certs.ServerKeyFile,
+		certs.CAFile, certs.ServerCertFile, certs.ServerKeyFile)
+
+	var c proxyserver.Config
+	require.NoError(t, yaml.Unmarshal([]byte(text), &c))
+	require.NoError(t, c.Resolve())
+	require.Equal(t, []string{":443"}, c.ListenExtra)
+	require.Len(t, c.VHosts, 2)
+	require.Equal(t, "api.example.com", c.VHosts[0].Domain)
+	require.Equal(t, []string{"node-a"}, c.VHosts[0].Nodes)
+	// 一域名一 agent：第二域名的流量去第二节点
+	require.Equal(t, "test-api.example.com", c.VHosts[1].Domain)
+	require.Equal(t, []string{"node-b"}, c.VHosts[1].Nodes)
+	require.Len(t, c.BusinessTLS.Certs, 2)
 }

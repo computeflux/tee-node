@@ -51,8 +51,10 @@ func main() {
 	}
 	logger.Info("proxy-server starting",
 		"business", srv.BusinessAddr(),
-		"business_tls", cfg.BusinessTLS.Cert != "",
+		"business_extra", srv.ExtraAddrs(),
+		"business_tls", cfg.BusinessTLS.Cert != "" || len(cfg.BusinessTLS.Certs) > 0,
 		"tunnel", srv.TunnelAddr(),
+		"tunnel_udp", srv.TunnelUDPAddr(),
 		"forwards", srv.ForwardAddrs(),
 		"public_addr", cfg.PublicAddr,
 		"geo", resolver.String(),

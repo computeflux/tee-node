@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# nodeproxy-deploy.sh — 部署 nodeproxy L7 转发（test / main 双环境并存）
+# nodeproxy-deploy.sh — 部署 nodeproxy L7 转发（main 环境；默认开启双域名合并转发）
 #
 # 入口:
-#   NP_ENV=test（默认，兼容原 computefluxtest）: ./hack/nodeproxy-deploy-to-test.sh <command>
-#   NP_ENV=main（computeflux）:              ./hack/nodeproxy-deploy-to-main.sh <command>
-#   也可直接: ./hack/nodeproxy-deploy.sh <command>（NP_ENV 环境变量选择 profile）
+#   ./hack/nodeproxy-deploy-to-main.sh <command>  （推荐入口，NP_ENV=main）
+#   也可直接: ./hack/nodeproxy-deploy.sh <command>（NP_ENV 默认 main）
+#
+# 原 test 环境（computefluxtest / NP_ENV=test）已下线：test-api.computeflux.ai
+# 合并到 main VPS，默认双域名转发（:8443=api.computeflux.ai，:443=test-api.computeflux.ai）。
 #
 # 架构:
 #   客户端(HTTPS/HTTP) → VPS(proxy-server:8443, L7 反代, 可选 TLS 终结)
@@ -20,25 +22,38 @@ set -euo pipefail
 #     指定公网证书（如 Let's Encrypt，脚本负责分发）；NP_PUBLIC_TLS_DISABLED=1
 #     则业务口服务明文 HTTP（客户端用 http://）。脚本不签发公网证书。
 #   - 回源目标（NP_LOCAL_TARGET）必须是明文 HTTP（30152 已改为 http）。
+#   - 隧道信道可切换：server 默认同时监听 TCP(yamux) + QUIC(UDP) 双信道
+#     （tunnel_udp_listen，与 tunnel_listen 同端口号；NP_TUNNEL_UDP=0 关）；
+#     agent 用 NP_TUNNEL_TRANSPORT=tcp|quic（或直接在 URL 写 quic:// 前缀）选择。
+#     两信道帧协议完全一致，旧 TCP agent 不受影响；详见 tools/proxy/design.md §14。
 #
 # 用法:
-#   ./hack/nodeproxy-deploy-to-test.sh <command>
+#   ./hack/nodeproxy-deploy-to-main.sh <command>
 #
-# Commands:
+# Commands（每个组件独立部署，deploy-server 不会连带部署任何 agent；无链式 full-deploy）:
 #   build         构建 proxy-server / proxy-agent 二进制
 #   ca            生成 mTLS 内部 CA + server/agent 证书（幂等，已存在则复用）
-#   deploy        build + ca + 部署 server 到 VPS + 部署 agent 到节点机
-#   deploy-server 仅部署 proxy-server 到 VPS（含证书分发）
-#   deploy-agent  仅部署 proxy-agent 到节点机（含证书分发）
-#   status        查看远程服务状态
-#   logs          跟随远程日志
-#   restart       重启远程服务
-#   stop          停止远程服务
+#   deploy-server 仅部署 proxy-server 到 VPS（证书分发 + server.yaml + 服务）
+#   deploy-agent  仅部署主 agent 到本机（node=$NP_NODE_ID；配置 $NP_DIR、二进制 /usr/local/bin/proxy-agent）
+#   deploy-agent-extra  仅部署第二个 agent 到本机（双域名合并；node=$NP_EXTRA_NODE_ID 服务 $NP_EXTRA_DOMAIN；
+#                   配置 $NP_EXTRA_AGENT_DIR、二进制 $NP_EXTRA_AGENT_BIN_INSTALL，与主 agent 完全独立）
+#   status        查看服务状态（VPS server + 本机 agents）
+#   logs          跟随日志
+#   restart       重启已安装的服务
+#   stop          停止已安装的服务
+#
+# 本地暂存布局（$NP_BUILD_DIR = hack/build/proxy-main，整树 gitignored）:
+#   certs/        证书母本 — ca-init.sh 幂等生成；ca.key 只在这里，绝不分发外传
+#   server/       ① proxy-server 部署包: binary + server.yaml.rendered + certs/{ca,server}.* → VPS /etc/nodeproxy-main
+#   agent-main/   ② 主 agent 部署包: proxy-agent + certs/{ca,agent-node-01}.* → 本机 /etc/nodeproxy-main（api.computeflux.ai）
+#   agent-test/   ③ 第二 agent 部署包: proxy-agent（同主 agent 同源）+ certs/{ca,agent-test-node-01}.* → 本机 /etc/nodeproxy-extra（test-api.computeflux.ai）
+# 各 deploy-* 命令只从自己的组件目录取件安装；cmd_build/cmd_ca 更新母本后自动
+# 拆分同步（cp -f 覆盖，不会漂移），并在根目录生成 README 说明布局。
 #
 # 环境变量（覆盖默认值）:
-#   NP_ENV            环境 profile: test（默认）| main；test=computefluxtest，
-#                    main=computeflux，两者证书目录/系统服务/配置目录互相独立，可并存
-#   NP_VPS_HOST        VPS SSH 地址（test 默认: computefluxtest；main 默认: computeflux）
+#   NP_ENV            环境 profile: 仅支持 main（默认）。原 test 环境（computefluxtest）
+#                    已下线，test-api.computeflux.ai 并入 main 双域名转发
+#   NP_VPS_HOST        VPS SSH 地址（默认: computeflux）
 #   NP_AGENT_HOST      节点机 SSH 地址（当前脚本 agent 部署在本机，不走 SSH，保留兼容）
 #   NP_NODE_ID         节点 ID，须与证书 CN 及 server.yaml nodes[].id 一致（默认: node-01）
 #   NP_BUSINESS_PORT   公网业务口（默认: 8443）
@@ -54,6 +69,24 @@ set -euo pipefail
 #                           cache/node0/.../ssl_back 的 Let's Encrypt 证书，
 #                           再回退内部 CA server.pem，SAN 含 NP_PUBLIC_DOMAIN）
 #   NP_PUBLIC_TLS_DISABLED  1 = 业务口不终结 TLS，服务明文 HTTP（客户端用 http://）
+#   NP_EXTRA_DOMAIN      合并进 main 转发的第二域名（默认: test-api.computeflux.ai；
+#                           显式设空串 = 关闭合并回到单域名）。开启时以下项自动内置默认：
+#                           NP_LISTEN_EXTRA=":443"、NP_EXTRA_NODE_ID=test-node-01、
+#                           NP_VHOSTS="主域名→NP_NODE_ID;第二域名→NP_EXTRA_NODE_ID"（两域
+#                           名各自专属 agent）、NP_PUBLIC_TLS_EXTRA_CERT/KEY=hack/ssl/test/<域名>-{fullchain,privkey}.pem
+#   NP_EXTRA_NODE_ID     第二个 agent 的节点 ID（默认 test-node-01；须与证书 CN 及 server.yaml nodes[].id 一致）
+#   NP_EXTRA_AGENT_SERVICE  第二个 agent 的 systemd 服务名（默认: nodeproxy-agent-extra.service）
+#   NP_EXTRA_AGENT_DIR   第二个 agent 的本机配置目录（默认: /etc/nodeproxy-extra）
+#   NP_EXTRA_AGENT_BIN_INSTALL 第二个 agent 的二进制安装路径（默认: /usr/local/bin/proxy-agent-extra；
+#                           与主 agent 的 /usr/local/bin/proxy-agent 独立，互不影响）
+#   NP_EXTRA_LOCAL_TARGET  第二个 agent 回源目标（默认同 NP_LOCAL_TARGET；可指向不同 tee-node）
+#   NP_PUBLIC_TLS_EXTRA_CERT/KEY  第二个域名的业务口证书对（business_tls 以 certs 池
+#                           形式生成，proxy-server 按 SNI 自动选证书；默认取 hack/ssl/test/）
+#   NP_LISTEN_EXTRA        额外业务口监听（逗号分隔，如 ":443"）：多域名共用同一
+#                           L7 路由/vhosts/证书池（server.yaml listen_extra；默认 ":443"）
+#   NP_VHOSTS              按域名拆分节点池："域名1=node1[,node2];域名2=node3"
+#                           （节点 ID 目前仅支持 NP_NODE_ID；未列出的域名走 GeoIP 全局
+#                           路由；默认 "主域名→NP_NODE_ID;第二域名→NP_EXTRA_NODE_ID"）
 #   NP_DIR             远程证书/配置目录（默认: /etc/nodeproxy）
 #   NP_GEOIP_MODE      geoip 模式: cidr | geoip2（默认: cidr）
 #   NP_BUILD_DIR       本地构建输出目录（默认: <repo>/hack/build/proxy）
@@ -83,24 +116,27 @@ fi
 log() { echo "[nodeproxy] $*"; }
 err() { echo "[nodeproxy] ERROR: $*" >&2; exit 1; }
 
+# 节点 ID 是否在本次部署可引用的节点集合内（主节点 + 合并开启时的第二节点）
+np_node_known() {
+    [[ "$1" == "$NP_NODE_ID" ]] && return 0
+    if [[ -n "${NP_EXTRA_DOMAIN:-}" && "$1" == "${NP_EXTRA_NODE_ID:-}" ]]; then
+        return 0
+    fi
+    return 1
+}
+
+# 本机 systemd unit 是否已安装（管理命令用守卫，避免 restart/stop 不存在的单元报错）
+np_unit_installed() { systemctl cat "$1" >/dev/null 2>&1; }
+
 # -------------------------------------------------
 # Configuration
 # -------------------------------------------------
 PROXY_SRC="$REPO_ROOT/tools/proxy"
 
-# ── 环境 profile：test（默认，兼容原 computefluxtest）/ main（computeflux 双活） ──
-# test 与 main 使用独立的配置目录、证书目录和 systemd 服务名，
-# 因此可以在同一台 VPS / 同一台节点机上同时部署两套，互不影响。
-NP_ENV="${NP_ENV:-test}"
+# ── 环境 profile：仅支持 main（computeflux）。原 test 环境（computefluxtest）已下线，──
+# test-api.computeflux.ai 并入 main VPS 双域名转发（见下方「双域名合并」默认值）。
+NP_ENV="${NP_ENV:-main}"
 case "$NP_ENV" in
-    test)
-        NP_VPS_HOST="${NP_VPS_HOST:-computefluxtest}"
-        NP_PUBLIC_DOMAIN="${NP_PUBLIC_DOMAIN:-api.computeflux.ai}"
-        NP_DIR="${NP_DIR:-/etc/nodeproxy}"
-        NP_BUILD_DIR="${NP_BUILD_DIR:-$REPO_ROOT/hack/build/proxy}"
-        NP_SERVER_SERVICE="${NP_SERVER_SERVICE:-nodeproxy-server.service}"
-        NP_AGENT_SERVICE="${NP_AGENT_SERVICE:-nodeproxy-agent.service}"
-        ;;
     main)
         NP_VPS_HOST="${NP_VPS_HOST:-computeflux}"
         NP_PUBLIC_DOMAIN="${NP_PUBLIC_DOMAIN:-api.computeflux.ai}"
@@ -109,8 +145,11 @@ case "$NP_ENV" in
         NP_SERVER_SERVICE="${NP_SERVER_SERVICE:-nodeproxy-server-main.service}"
         NP_AGENT_SERVICE="${NP_AGENT_SERVICE:-nodeproxy-agent-main.service}"
         ;;
+    test)
+        err "test profile 已移除：computefluxtest 下线，test-api.computeflux.ai 并入 main 双域名转发（历史配置见 git 历史）"
+        ;;
     *)
-        err "unknown NP_ENV: $NP_ENV (expect test|main)"
+        err "unknown NP_ENV: $NP_ENV (only main supported)"
         ;;
 esac
 
@@ -121,6 +160,14 @@ NP_NODE_ID="${NP_NODE_ID:-node-01}"
 NP_BUSINESS_PORT="${NP_BUSINESS_PORT:-8443}"
 NP_TUNNEL_PORT="${NP_TUNNEL_PORT:-7000}"
 NP_LOCAL_TARGET="${NP_LOCAL_TARGET:-127.0.0.1:30152}"
+# 隧道信道：server 侧 UDP(QUIC) 监听开关（默认开，与 TCP 同端口号）；
+# agent 侧信道 tcp|quic（写入 agent.env 时 quic → URL 加 quic:// scheme）。
+NP_TUNNEL_UDP="${NP_TUNNEL_UDP:-1}"
+NP_TUNNEL_TRANSPORT="${NP_TUNNEL_TRANSPORT:-tcp}"
+case "$NP_TUNNEL_TRANSPORT" in
+    tcp|quic) ;;
+    *) err "NP_TUNNEL_TRANSPORT 必须是 tcp|quic（当前: $NP_TUNNEL_TRANSPORT）" ;;
+esac
 NP_LOCAL_TUNNEL_PORT="${NP_LOCAL_TUNNEL_PORT:-19000}"
 NP_LOCAL_TUNNEL_TARGET="${NP_LOCAL_TUNNEL_TARGET:-127.0.0.1:19000}"
 NP_STUN_PORT="${NP_STUN_PORT:-19001}"
@@ -133,6 +180,37 @@ NP_PUBLIC_ADDR="${NP_PUBLIC_ADDR:-${NP_PUBLIC_DOMAIN}:${NP_BUSINESS_PORT}}"
 NP_PUBLIC_TLS_DISABLED="${NP_PUBLIC_TLS_DISABLED:-0}"
 NP_PUBLIC_TLS_CERT="${NP_PUBLIC_TLS_CERT:-}"
 NP_PUBLIC_TLS_KEY="${NP_PUBLIC_TLS_KEY:-}"
+# 第二个域名的业务口证书对（多域名合并到同一台 VPS；成对设置，生成 certs 池）
+NP_PUBLIC_TLS_EXTRA_CERT="${NP_PUBLIC_TLS_EXTRA_CERT:-}"
+NP_PUBLIC_TLS_EXTRA_KEY="${NP_PUBLIC_TLS_EXTRA_KEY:-}"
+# 额外业务口监听（逗号分隔，如 ":443"）；空 = 仅 listen 单口
+NP_LISTEN_EXTRA="${NP_LISTEN_EXTRA:-}"
+# 按域名拆分："域名1=node1;域名2=node2"（节点 ID 目前仅支持 NP_NODE_ID）
+NP_VHOSTS="${NP_VHOSTS:-}"
+
+# ── 双域名合并转发（main 环境默认开启，零环境变量） ──
+# computefluxtest 已下线，第二域名（默认 test-api.computeflux.ai）由 main VPS 继续服务：
+#   :8443 → NP_PUBLIC_DOMAIN（api），:443 → NP_EXTRA_DOMAIN；两个 agent 各自建立
+#   独立隧道连接同一台 server（NP_NODE_ID / NP_EXTRA_NODE_ID，证书同由主 CA 签发，
+#   CN 即节点 ID），vhosts 把每个域名路由到各自的专属节点；业务口 certs 池按 SNI
+#   自动选证书。第二域名证书取 certbot 产物 hack/ssl/test/<domain>-fullchain.pem /
+#   -privkey.pem（gitignored 不入库，新机器需自备）。
+# 临时关闭合并回单域名：NP_EXTRA_DOMAIN=""（显式空值）。
+NP_EXTRA_DOMAIN="${NP_EXTRA_DOMAIN-test-api.computeflux.ai}"
+NP_EXTRA_NODE_ID="${NP_EXTRA_NODE_ID:-}"
+if [[ -n "$NP_EXTRA_DOMAIN" ]]; then
+    NP_LISTEN_EXTRA="${NP_LISTEN_EXTRA:-:443}"
+    NP_EXTRA_NODE_ID="${NP_EXTRA_NODE_ID:-test-node-01}"
+    NP_VHOSTS="${NP_VHOSTS:-${NP_PUBLIC_DOMAIN}=${NP_NODE_ID};${NP_EXTRA_DOMAIN}=${NP_EXTRA_NODE_ID}}"
+    NP_PUBLIC_TLS_EXTRA_CERT="${NP_PUBLIC_TLS_EXTRA_CERT:-$REPO_ROOT/hack/ssl/test/${NP_EXTRA_DOMAIN}-fullchain.pem}"
+    NP_PUBLIC_TLS_EXTRA_KEY="${NP_PUBLIC_TLS_EXTRA_KEY:-$REPO_ROOT/hack/ssl/test/${NP_EXTRA_DOMAIN}-privkey.pem}"
+fi
+# 第二个 agent（仅合并开启时有意义）：独立服务/配置目录/二进制/回源，连接同一台 server
+NP_EXTRA_AGENT_SERVICE="${NP_EXTRA_AGENT_SERVICE:-nodeproxy-agent-extra.service}"
+NP_EXTRA_AGENT_DIR="${NP_EXTRA_AGENT_DIR:-/etc/nodeproxy-extra}"
+NP_EXTRA_AGENT_BIN_INSTALL="${NP_EXTRA_AGENT_BIN_INSTALL:-/usr/local/bin/proxy-agent-extra}"
+NP_EXTRA_LOCAL_TARGET="${NP_EXTRA_LOCAL_TARGET:-$NP_LOCAL_TARGET}"
+
 NP_GEOIP_MODE="${NP_GEOIP_MODE:-cidr}"
 # agent 连接 server 的地址：若未设置，通过 VPS 公网出口 IP 探测
 if [[ -z "$NP_SERVER_URL" ]]; then
@@ -158,9 +236,20 @@ if [[ -z "$NP_SERVER_URL" ]]; then
     fi
 fi
 
-NP_CERT_DIR_LOCAL="$NP_BUILD_DIR/certs"
-NP_SERVER_BIN="$NP_BUILD_DIR/proxy-server"
-NP_AGENT_BIN="$NP_BUILD_DIR/proxy-agent"
+# 本地暂存：证书母本 + 三个组件目录（详见头部注释「本地暂存布局」）
+# 写入 agent.env 的隧道 URL：按 NP_TUNNEL_TRANSPORT 加信道 scheme
+# （裸 host:port = TCP，兼容旧行为；quic:// = QUIC over UDP）
+NP_AGENT_SERVER_URLS="$NP_SERVER_URL"
+if [[ "$NP_TUNNEL_TRANSPORT" == "quic" ]]; then
+    NP_AGENT_SERVER_URLS="quic://$NP_SERVER_URL"
+fi
+
+NP_CERT_DIR_LOCAL="$NP_BUILD_DIR/certs"               # 证书母本（ca.key 只在这里，不外发）
+NP_SERVER_BUILD_DIR="$NP_BUILD_DIR/server"            # ① proxy-server 部署包 → VPS
+NP_AGENT_BUILD_DIR="$NP_BUILD_DIR/agent-main"         # ② 主 agent 部署包 → 本机（node-01 / api 域名）
+NP_EXTRA_AGENT_BUILD_DIR="$NP_BUILD_DIR/agent-test"   # ③ 第二 agent 部署包 → 本机（test-node-01 / test-api 域名）
+NP_SERVER_BIN="$NP_SERVER_BUILD_DIR/proxy-server"
+NP_AGENT_BIN="$NP_AGENT_BUILD_DIR/proxy-agent"
 
 remote_exec() {
     local host="$1"; shift
@@ -172,13 +261,15 @@ remote_exec() {
 # -------------------------------------------------
 cmd_build() {
     log "Building proxy binaries..."
-    mkdir -p "$NP_BUILD_DIR"
+    mkdir -p "$NP_SERVER_BUILD_DIR" "$NP_AGENT_BUILD_DIR" "$NP_EXTRA_AGENT_BUILD_DIR"
     (
         cd "$PROXY_SRC"
         go build -o "$NP_SERVER_BIN" ./cmd/proxy-server
         go build -o "$NP_AGENT_BIN"  ./cmd/proxy-agent
     )
-    log "Built: $NP_SERVER_BIN, $NP_AGENT_BIN"
+    # 第二 agent 用同一份源码二进制，复制到自己的组件目录（三个部署包互不触碰）
+    cp -f "$NP_AGENT_BIN" "$NP_EXTRA_AGENT_BUILD_DIR/proxy-agent"
+    log "Built: $NP_SERVER_BIN, $NP_AGENT_BIN (+ copy → $NP_EXTRA_AGENT_BUILD_DIR/proxy-agent)"
 }
 
 # -------------------------------------------------
@@ -194,17 +285,62 @@ cmd_ca() {
     vps_ip=$(ssh -o ConnectTimeout=5 "$NP_VPS_HOST" "hostname -I 2>/dev/null | awk '{print \$1}'" 2>/dev/null || true)
     if [[ -n "$vps_ip" ]]; then
         san="$san,IP:$vps_ip"
-        log "  Server SAN: $san"
-    else
-        log "  Server SAN: $san (VPS IP not resolved, DNS only)"
     fi
+
+    # agent 实际拨号的地址（NP_SERVER_URL 的 host，通常是 VPS 公网 IP）也必须在 SAN 里：
+    # agent 用该 host 做 TLS ServerName，缺失会导致 x509: certificate is valid for ..., not <host>
+    local server_host="${NP_SERVER_URL%%:*}"
+    if [[ -n "$server_host" ]]; then
+        local entry
+        if [[ "$server_host" =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
+            entry="IP:$server_host"
+        else
+            entry="DNS:$server_host"
+        fi
+        # 按逗号分隔整项去重（避免 IP 子串误判已存在）
+        if [[ ",$san," != *"$entry,"* ]]; then
+            san="$san,$entry"
+        fi
+    fi
+    log "  Server SAN: $san"
 
     bash "$PROXY_SRC/deploy/ca-init.sh" \
         --dir "$NP_CERT_DIR_LOCAL" \
         --server-san "$san" \
-        --node-ids "$NP_NODE_ID"
+        --node-ids "$NP_NODE_ID${NP_EXTRA_NODE_ID:+,$NP_EXTRA_NODE_ID}"
 
-    log "mTLS certificates ready."
+    np_sync_certs
+    log "mTLS certificates ready（母本 → $NP_CERT_DIR_LOCAL；已拆分到 server/ agent-main/ agent-test/ 部署包）."
+}
+
+# 把证书母本（certs/）拆分到三个组件部署包：cp -f 覆盖同步，组件目录永远与母本一致。
+# ca.key 不复制不分发——每个组件目录只有 ca.pem + 该组件自己的证书对。
+np_sync_certs() {
+    [[ -f "$NP_CERT_DIR_LOCAL/ca.pem" ]] || err "证书母本缺失：$NP_CERT_DIR_LOCAL（先执行 ca 命令）"
+    mkdir -p "$NP_SERVER_BUILD_DIR/certs" "$NP_AGENT_BUILD_DIR/certs"
+    cp -f "$NP_CERT_DIR_LOCAL/ca.pem" "$NP_SERVER_BUILD_DIR/certs/"
+    cp -f "$NP_CERT_DIR_LOCAL/ca.pem" "$NP_AGENT_BUILD_DIR/certs/"
+    if [[ -f "$NP_CERT_DIR_LOCAL/server.pem" && -f "$NP_CERT_DIR_LOCAL/server.key" ]]; then
+        cp -f "$NP_CERT_DIR_LOCAL/server.pem" "$NP_CERT_DIR_LOCAL/server.key" "$NP_SERVER_BUILD_DIR/certs/"
+    fi
+    if [[ -f "$NP_CERT_DIR_LOCAL/agent-$NP_NODE_ID.pem" ]]; then
+        cp -f "$NP_CERT_DIR_LOCAL/agent-$NP_NODE_ID.pem" "$NP_CERT_DIR_LOCAL/agent-$NP_NODE_ID.key" \
+            "$NP_AGENT_BUILD_DIR/certs/"
+    fi
+    if [[ -n "$NP_EXTRA_NODE_ID" && -f "$NP_CERT_DIR_LOCAL/agent-$NP_EXTRA_NODE_ID.pem" ]]; then
+        mkdir -p "$NP_EXTRA_AGENT_BUILD_DIR/certs"
+        cp -f "$NP_CERT_DIR_LOCAL/ca.pem" \
+            "$NP_CERT_DIR_LOCAL/agent-$NP_EXTRA_NODE_ID.pem" "$NP_CERT_DIR_LOCAL/agent-$NP_EXTRA_NODE_ID.key" \
+            "$NP_EXTRA_AGENT_BUILD_DIR/certs/"
+    fi
+    cat > "$NP_BUILD_DIR/README" <<'README_EOF'
+nodeproxy 本地暂存目录（由 hack/nodeproxy-deploy.sh 自动生成；整树 gitignored，严禁提交）
+  certs/       证书母本 — ca-init.sh 幂等生成；ca.key 只在这里，绝不分发外传
+  server/      ① proxy-server 部署包 → VPS:/etc/nodeproxy-main（deploy-server 从这里取件安装）
+  agent-main/  ② 主 agent（node-01，api.computeflux.ai）部署包 → 本机:/etc/nodeproxy-main（deploy-agent 从这里取件安装）
+  agent-test/  ③ 第二 agent（test-node-01，test-api.computeflux.ai）部署包 → 本机:/etc/nodeproxy-extra（deploy-agent-extra 从这里取件安装）
+组件目录在每次 build/ca 时自动从 certs/ 母本拆分同步，请勿手改。
+README_EOF
 }
 
 # -------------------------------------------------
@@ -250,11 +386,12 @@ cmd_deploy_server() {
 
     log "Deploying proxy-server to $NP_VPS_HOST ..."
 
-    # Distribute server-side certs
+    # Distribute server-side certs（从 server/ 部署包取件安装）
+    np_sync_certs
     distribute_certs "$NP_VPS_HOST" \
-        "$NP_CERT_DIR_LOCAL/ca.pem" \
-        "$NP_CERT_DIR_LOCAL/server.pem" \
-        "$NP_CERT_DIR_LOCAL/server.key"
+        "$NP_SERVER_BUILD_DIR/certs/ca.pem" \
+        "$NP_SERVER_BUILD_DIR/certs/server.pem" \
+        "$NP_SERVER_BUILD_DIR/certs/server.key"
 
     # Sync binary
     rsync -avz -e ssh "$NP_SERVER_BIN" "$NP_VPS_HOST:/tmp/nodeproxy-server"
@@ -299,17 +436,116 @@ cmd_deploy_server() {
             biz_cert="$NP_DIR/server.pem"
             biz_key="$NP_DIR/server.key"
         fi
-        business_tls_block="
+        if [[ -n "$NP_PUBLIC_TLS_EXTRA_CERT" || -n "$NP_PUBLIC_TLS_EXTRA_KEY" ]]; then
+            # 多域名合并：业务口用 certs 池（一域名一对，按 SNI 自动选择）
+            if [[ -z "$NP_PUBLIC_TLS_EXTRA_CERT" || -z "$NP_PUBLIC_TLS_EXTRA_KEY" ]]; then
+                err "NP_PUBLIC_TLS_EXTRA_CERT/KEY 必须成对设置"
+            fi
+            if [[ ! -f "$NP_PUBLIC_TLS_EXTRA_CERT" || ! -f "$NP_PUBLIC_TLS_EXTRA_KEY" ]]; then
+                err "NP_PUBLIC_TLS_EXTRA_CERT/KEY 文件不存在"
+            fi
+            rsync -avz -e ssh "$NP_PUBLIC_TLS_EXTRA_CERT" "$NP_VPS_HOST:/tmp/nodeproxy-public-extra.pem"
+            remote_exec "$NP_VPS_HOST" "sudo mv /tmp/nodeproxy-public-extra.pem $NP_DIR/public-extra.pem && sudo chmod 644 $NP_DIR/public-extra.pem"
+            rsync -avz -e ssh "$NP_PUBLIC_TLS_EXTRA_KEY" "$NP_VPS_HOST:/tmp/nodeproxy-public-extra.key"
+            remote_exec "$NP_VPS_HOST" "sudo mv /tmp/nodeproxy-public-extra.key $NP_DIR/public-extra.key && sudo chmod 600 $NP_DIR/public-extra.key"
+            business_tls_block="
+# 业务口 TLS 终结 —— 多证书池（一域名一对；proxy-server 按 SNI 自动选择，未命中用第一对）
+business_tls:
+  certs:
+    - { cert: $biz_cert, key: $biz_key }
+    - { cert: $NP_DIR/public-extra.pem, key: $NP_DIR/public-extra.key }"
+        else
+            business_tls_block="
 # 业务口 TLS 终结（客户端→VPS 段加密；TLS 握手只在客户端↔VPS 完成）
 business_tls:
   cert: $biz_cert
   key:  $biz_key"
+        fi
     fi
 
-    remote_exec "$NP_VPS_HOST" "sudo tee $NP_DIR/server.yaml > /dev/null" <<YAML_EOF
+    # 可选配置块：listen_extra（额外业务口）/ vhosts（按域名拆分节点池）
+    local listen_extra_block=""
+    if [[ -n "$NP_LISTEN_EXTRA" ]]; then
+        listen_extra_block="listen_extra:"
+        local _extras=() _e
+        IFS=',' read -ra _extras <<< "$NP_LISTEN_EXTRA"
+        for _e in "${_extras[@]}"; do
+            _e="${_e#"${_e%%[![:space:]]*}"}"
+            _e="${_e%"${_e##*[![:space:]]}"}"
+            if [[ -n "$_e" ]]; then
+                listen_extra_block="$listen_extra_block
+  - \"$_e\""
+            fi
+        done
+    fi
+
+    local vhosts_block=""
+    if [[ -n "$NP_VHOSTS" ]]; then
+        local _entries=() _entry _dom _nodes_part _nodelist=() _n _has_nodes _joined
+        IFS=';' read -ra _entries <<< "$NP_VHOSTS"
+        for _entry in "${_entries[@]}"; do
+            _entry="${_entry//[[:space:]]/}"
+            if [[ -z "$_entry" ]]; then
+                continue
+            fi
+            _dom="${_entry%%=*}"
+            _nodes_part="${_entry#*=}"
+            if [[ -z "$_dom" || "$_dom" == "$_entry" ]]; then
+                err "NP_VHOSTS 格式错误（应为 域名=node1[,node2];...）: $_entry"
+            fi
+            IFS=',' read -ra _nodelist <<< "$_nodes_part"
+            _has_nodes=0
+            _joined=""
+            for _n in "${_nodelist[@]}"; do
+                _n="${_n//[[:space:]]/}"
+                if [[ -z "$_n" ]]; then
+                    continue
+                fi
+                if ! np_node_known "$_n"; then
+                    err "NP_VHOSTS 域名 $_dom 引用了未知节点 $_n（可用：$NP_NODE_ID${NP_EXTRA_NODE_ID:+, $NP_EXTRA_NODE_ID}）"
+                fi
+                if [[ -n "$_joined" ]]; then
+                    _joined="$_joined, "
+                fi
+                _joined="$_joined$_n"
+                _has_nodes=1
+            done
+            if [[ "$_has_nodes" -ne 1 ]]; then
+                err "NP_VHOSTS 域名 $_dom 未指定任何节点"
+            fi
+            vhosts_block="$vhosts_block
+  - domain: $_dom
+    nodes: [$_joined]"
+        done
+        # 非空时加顶级键头（vhost 条目必须挂在独立的 vhosts: 下，不能混进 nodes 列表）
+        if [[ -n "$vhosts_block" ]]; then
+            vhosts_block="vhosts:$vhosts_block"
+        fi
+    fi
+
+    # QUIC(UDP) 隧道口（默认开；与 TCP tunnel_listen 同端口号，TCP/UDP 是独立 socket）
+    local tunnel_udp_line=""
+    if [[ "$NP_TUNNEL_UDP" != "0" ]]; then
+        tunnel_udp_line="tunnel_udp_listen: \":$NP_TUNNEL_PORT\""
+    fi
+
+    # nodes 块：合并开启时追加第二节点条目（第二个 agent 以该 ID 注册）
+    local nodes_block="nodes:
+  - { id: $NP_NODE_ID, region: cn }"
+    if [[ -n "$NP_EXTRA_NODE_ID" ]]; then
+        nodes_block="$nodes_block
+  - { id: $NP_EXTRA_NODE_ID, region: cn }"
+    fi
+
+    # 本地渲染 + YAML 语法自检（防坏配置上生产），再写入 VPS
+    mkdir -p "$NP_SERVER_BUILD_DIR"
+    local rendered="$NP_SERVER_BUILD_DIR/server.yaml.rendered"
+    cat > "$rendered" <<YAML_EOF
 # nodeproxy server config — generated by nodeproxy-deploy.sh (env=$NP_ENV)
 listen: ":$NP_BUSINESS_PORT"
+$listen_extra_block
 tunnel_listen: ":$NP_TUNNEL_PORT"
+$tunnel_udp_line
 public_addr: "$NP_PUBLIC_ADDR"$business_tls_block
 
 geoip:
@@ -328,8 +564,9 @@ limits:
   max_conns_total: 10000
   idle_timeout: 10m               # 业务口 keep-alive 空闲回收
 
-nodes:
-  - { id: $NP_NODE_ID, region: cn }
+$nodes_block
+
+$vhosts_block
 
 port_forwards:
   - name: local-tunnel
@@ -353,6 +590,14 @@ timeouts:
   stream_dial_timeout: 5s
   watchdog_interval: 10s
 YAML_EOF
+    if command -v python3 >/dev/null 2>&1 && python3 -c "import yaml" 2>/dev/null; then
+        if ! python3 -c "import sys, yaml; yaml.safe_load(open(sys.argv[1]))" "$rendered"; then
+            err "渲染出的 server.yaml 未通过 YAML 语法检查：$rendered"
+        fi
+    else
+        log "WARN: 本机无 python3+PyYAML，跳过 server.yaml 本地语法检查"
+    fi
+    remote_exec "$NP_VPS_HOST" "sudo mkdir -p $NP_DIR && sudo tee $NP_DIR/server.yaml > /dev/null" < "$rendered"
 
     # Install systemd service
     remote_exec "$NP_VPS_HOST" "sudo tee /etc/systemd/system/$NP_SERVER_SERVICE > /dev/null" <<SERVICE_EOF
@@ -378,6 +623,27 @@ SERVICE_EOF
 
     remote_exec "$NP_VPS_HOST" "sudo systemctl daemon-reload && sudo systemctl enable $NP_SERVER_SERVICE && sudo systemctl restart $NP_SERVER_SERVICE"
     log "proxy-server deployed on $NP_VPS_HOST (business :$NP_BUSINESS_PORT, tunnel :$NP_TUNNEL_PORT)"
+    log ""
+    if [[ "$NP_TUNNEL_UDP" != "0" ]]; then
+        log "  隧道信道: TCP :$NP_TUNNEL_PORT (yamux) + UDP :$NP_TUNNEL_PORT (QUIC) 双监听；"
+        log "  ⚠️ VPS 安全组需放行 UDP $NP_TUNNEL_PORT（QUIC agent 才能接入；TCP agent 不受影响）"
+    fi
+    log "  Public entry: $scheme://$NP_PUBLIC_ADDR/v1"
+    if [[ -n "$NP_EXTRA_DOMAIN" ]]; then
+        log "  双域名: $NP_PUBLIC_DOMAIN → node $NP_NODE_ID; $NP_EXTRA_DOMAIN ($NP_LISTEN_EXTRA) → node $NP_EXTRA_NODE_ID"
+    fi
+    log "  Port forwards: VPS:$NP_LOCAL_TUNNEL_PORT/tcp → agent → $NP_LOCAL_TUNNEL_TARGET (local_tunnel);"
+    log "                 VPS:$NP_STUN_PORT/udp STUN-lite（P2P 打洞地址反射；节点设 LOCAL_TUNNEL_P2P_STUN=<VPS公网IP>:$NP_STUN_PORT 启用直连）"
+    if [[ "$NP_PUBLIC_TLS_DISABLED" != "1" && -z "$NP_PUBLIC_TLS_CERT" ]]; then
+        log "  业务口证书 = 内部 CA 的 server.pem（SAN: $NP_PUBLIC_DOMAIN）；"
+        log "  客户端需信任该 CA，否则设 NP_PUBLIC_TLS_DISABLED=1 用 http:// 或提供公网证书。"
+    fi
+    log ""
+    log "  agent 不由本命令部署，需要时单独执行："
+    log "    deploy-agent          (node $NP_NODE_ID → $NP_LOCAL_TARGET)"
+    if [[ -n "$NP_EXTRA_NODE_ID" ]]; then
+        log "    deploy-agent-extra    (node $NP_EXTRA_NODE_ID → $NP_EXTRA_LOCAL_TARGET, serves $NP_EXTRA_DOMAIN)"
+    fi
 }
 
 # -------------------------------------------------
@@ -385,8 +651,10 @@ SERVICE_EOF
 # -------------------------------------------------
 cmd_deploy_agent() {
     cmd_build
-    # Ensure certs exist locally (generated by cmd_ca in deploy-server, or standalone)
+    # Ensure certs exist locally (generated by cmd_ca in deploy-server, or standalone)，
+    # 再拆分同步到 agent-main/ 部署包（安装只从组件目录取件）
     [[ -f "$NP_CERT_DIR_LOCAL/agent-$NP_NODE_ID.pem" ]] || cmd_ca
+    np_sync_certs
 
     log "Deploying proxy-agent locally (→ $NP_LOCAL_TARGET via VPS $NP_SERVER_URL) ..."
 
@@ -398,10 +666,10 @@ cmd_deploy_agent() {
     sudo chmod 755 /usr/local/bin/proxy-agent.new
     sudo mv -f /usr/local/bin/proxy-agent.new /usr/local/bin/proxy-agent
 
-    # Install certs locally
-    sudo cp "$NP_CERT_DIR_LOCAL/ca.pem" "$NP_DIR/ca.pem"
-    sudo cp "$NP_CERT_DIR_LOCAL/agent-$NP_NODE_ID.pem" "$NP_DIR/agent-$NP_NODE_ID.pem"
-    sudo cp "$NP_CERT_DIR_LOCAL/agent-$NP_NODE_ID.key" "$NP_DIR/agent-$NP_NODE_ID.key"
+    # Install certs locally（从 agent-main/ 部署包取件）
+    sudo cp "$NP_AGENT_BUILD_DIR/certs/ca.pem" "$NP_DIR/ca.pem"
+    sudo cp "$NP_AGENT_BUILD_DIR/certs/agent-$NP_NODE_ID.pem" "$NP_DIR/agent-$NP_NODE_ID.pem"
+    sudo cp "$NP_AGENT_BUILD_DIR/certs/agent-$NP_NODE_ID.key" "$NP_DIR/agent-$NP_NODE_ID.key"
     sudo chmod 644 "$NP_DIR/ca.pem" "$NP_DIR/agent-$NP_NODE_ID.pem"
     sudo chmod 600 "$NP_DIR/agent-$NP_NODE_ID.key"
     sudo chown root:root "$NP_DIR/ca.pem" "$NP_DIR/agent-$NP_NODE_ID.pem" "$NP_DIR/agent-$NP_NODE_ID.key"
@@ -411,8 +679,8 @@ cmd_deploy_agent() {
     # 用于非回环目标（如容器 IP）的显式白名单。
     local forward_targets="${NP_FORWARD_TARGETS:-$NP_LOCAL_TUNNEL_TARGET}"
     sudo tee "$NP_DIR/agent.env" > /dev/null <<ENV_EOF
-# nodeproxy agent config — generated by nodeproxy-deploy.sh (env=$NP_ENV)
-NP_SERVER_URLS=$NP_SERVER_URL
+# nodeproxy agent config — generated by nodeproxy-deploy.sh (env=$NP_ENV, transport=$NP_TUNNEL_TRANSPORT)
+NP_SERVER_URLS=$NP_AGENT_SERVER_URLS
 NP_NODE_ID=$NP_NODE_ID
 NP_LOCAL_TARGET=$NP_LOCAL_TARGET
 NP_FORWARD_TARGETS=$forward_targets
@@ -451,66 +719,137 @@ SERVICE_EOF
     sudo systemctl daemon-reload
     sudo systemctl enable $NP_AGENT_SERVICE
     sudo systemctl restart $NP_AGENT_SERVICE
-    log "proxy-agent deployed locally (→ $NP_LOCAL_TARGET, server: $NP_SERVER_URL)"
+    log "proxy-agent deployed locally (→ $NP_LOCAL_TARGET, server: $NP_AGENT_SERVER_URLS [transport=$NP_TUNNEL_TRANSPORT])"
 }
 
-# -------------------------------------------------
-# Full deploy
-# -------------------------------------------------
-cmd_deploy() {
-    cmd_deploy_server
-    cmd_deploy_agent
-    local scheme="http"
-    [[ "$NP_PUBLIC_TLS_DISABLED" != "1" ]] && scheme="https"
-    log ""
-    log "Full deploy complete."
-    log "  Public entry: $scheme://$NP_PUBLIC_ADDR/v1"
-    log "  Flow: client → VPS:$NP_BUSINESS_PORT (L7, TLS 终结) → yamux 隧道(TCP 多路复用) → agent → $NP_LOCAL_TARGET (明文 HTTP 回源)"
-    log "  Port forwards: VPS:$NP_LOCAL_TUNNEL_PORT/tcp → agent → $NP_LOCAL_TUNNEL_TARGET (local_tunnel)"
-    log "                 VPS:$NP_STUN_PORT/udp STUN-lite（P2P 打洞地址反射）"
-    log "  P2P 直连(可选): 节点 tee-node 设置 LOCAL_TUNNEL_P2P_STUN=<VPS公网IP>:$NP_STUN_PORT 后重启启用（未设置则仅走 relay）"
-    log ""
-    log "  Note: mTLS certs are for the internal server↔agent tunnel only."
-    log "  Origin ($NP_LOCAL_TARGET) is plain HTTP; business-port TLS is terminated at the VPS."
-    if [[ "$NP_PUBLIC_TLS_DISABLED" != "1" && -z "$NP_PUBLIC_TLS_CERT" ]]; then
-        log "  业务口证书 = 内部 CA 的 server.pem（SAN: $NP_PUBLIC_DOMAIN）；"
-        log "  客户端需信任该 CA，否则设 NP_PUBLIC_TLS_DISABLED=1 用 http:// 或提供公网证书。"
+# 第二个 agent（双域名合并）：本机独立安装，与主 agent 各自建立一条隧道连接同一台
+# proxy-server；服务 NP_EXTRA_DOMAIN（vhosts 把该域名流量路由到 NP_EXTRA_NODE_ID）。
+# 与主 agent 完全独立：独立服务/配置目录（$NP_EXTRA_AGENT_DIR）/二进制
+# （$NP_EXTRA_AGENT_BIN_INSTALL，部署/重部署互不影响）；证书由同一主 CA 签发
+# （CN=NP_EXTRA_NODE_ID），server 无需信任第二个 CA；回源默认与主 agent 相同，
+# 可用 NP_EXTRA_LOCAL_TARGET 指向不同 tee-node。旧 test profile 的
+# agent（test CA、指向已下线的 computefluxtest）不在本命令范围内，DNS 切换后自行退役。
+cmd_deploy_agent_extra() {
+    if [[ -z "$NP_EXTRA_NODE_ID" ]]; then
+        err "deploy-agent-extra 需要双域名合并开启（NP_EXTRA_DOMAIN 非空且解析出 NP_EXTRA_NODE_ID）"
     fi
+    cmd_build
+    [[ -f "$NP_CERT_DIR_LOCAL/agent-$NP_EXTRA_NODE_ID.pem" ]] || cmd_ca
+    np_sync_certs
+
+    log "Deploying second proxy-agent locally (node=$NP_EXTRA_NODE_ID → $NP_EXTRA_LOCAL_TARGET via VPS $NP_SERVER_URL, serves $NP_EXTRA_DOMAIN) ..."
+
+    # 独立二进制路径（默认 /usr/local/bin/proxy-agent-extra）：部署/重部署本 agent 不触碰
+    # 主 agent 的可执行文件；原子替换防 ETXTBSY（运行中旧进程不受影响，restart 后用新二进制）
+    sudo mkdir -p "$NP_EXTRA_AGENT_DIR"
+    sudo cp "$NP_EXTRA_AGENT_BUILD_DIR/proxy-agent" "$NP_EXTRA_AGENT_BIN_INSTALL.new"
+    sudo chmod 755 "$NP_EXTRA_AGENT_BIN_INSTALL.new"
+    sudo mv -f "$NP_EXTRA_AGENT_BIN_INSTALL.new" "$NP_EXTRA_AGENT_BIN_INSTALL"
+
+    # 安装证书（主 CA + 第二节点客户端证书，从 agent-test/ 部署包取件）
+    sudo cp "$NP_EXTRA_AGENT_BUILD_DIR/certs/ca.pem" "$NP_EXTRA_AGENT_DIR/ca.pem"
+    sudo cp "$NP_EXTRA_AGENT_BUILD_DIR/certs/agent-$NP_EXTRA_NODE_ID.pem" "$NP_EXTRA_AGENT_DIR/agent-$NP_EXTRA_NODE_ID.pem"
+    sudo cp "$NP_EXTRA_AGENT_BUILD_DIR/certs/agent-$NP_EXTRA_NODE_ID.key" "$NP_EXTRA_AGENT_DIR/agent-$NP_EXTRA_NODE_ID.key"
+    sudo chmod 644 "$NP_EXTRA_AGENT_DIR/ca.pem" "$NP_EXTRA_AGENT_DIR/agent-$NP_EXTRA_NODE_ID.pem"
+    sudo chmod 600 "$NP_EXTRA_AGENT_DIR/agent-$NP_EXTRA_NODE_ID.key"
+    sudo chown root:root "$NP_EXTRA_AGENT_DIR/ca.pem" "$NP_EXTRA_AGENT_DIR/agent-$NP_EXTRA_NODE_ID.pem" "$NP_EXTRA_AGENT_DIR/agent-$NP_EXTRA_NODE_ID.key"
+
+    local forward_targets="${NP_FORWARD_TARGETS:-$NP_LOCAL_TUNNEL_TARGET}"
+    sudo tee "$NP_EXTRA_AGENT_DIR/agent.env" > /dev/null <<ENV_EOF
+# nodeproxy second agent config — generated by nodeproxy-deploy.sh (serves $NP_EXTRA_DOMAIN, transport=$NP_TUNNEL_TRANSPORT)
+NP_SERVER_URLS=$NP_AGENT_SERVER_URLS
+NP_NODE_ID=$NP_EXTRA_NODE_ID
+NP_LOCAL_TARGET=$NP_EXTRA_LOCAL_TARGET
+NP_FORWARD_TARGETS=$forward_targets
+NP_CERT=$NP_EXTRA_AGENT_DIR/agent-$NP_EXTRA_NODE_ID.pem
+NP_KEY=$NP_EXTRA_AGENT_DIR/agent-$NP_EXTRA_NODE_ID.key
+NP_CA=$NP_EXTRA_AGENT_DIR/ca.pem
+NP_HEARTBEAT=15s
+NP_IDLE_TIMEOUT=10m
+NP_LOG_LEVEL=info
+ENV_EOF
+    sudo chmod 600 "$NP_EXTRA_AGENT_DIR/agent.env"
+
+    sudo tee /etc/systemd/system/$NP_EXTRA_AGENT_SERVICE > /dev/null <<SERVICE_EOF
+[Unit]
+Description=nodeproxy agent extra [$NP_ENV] (serves $NP_EXTRA_DOMAIN → $NP_EXTRA_LOCAL_TARGET)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=$NP_EXTRA_AGENT_DIR/agent.env
+ExecStart=$NP_EXTRA_AGENT_BIN_INSTALL
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+SERVICE_EOF
+
+    sudo systemctl daemon-reload
+    sudo systemctl enable $NP_EXTRA_AGENT_SERVICE
+    sudo systemctl restart $NP_EXTRA_AGENT_SERVICE
+    log "second proxy-agent deployed locally (node=$NP_EXTRA_NODE_ID → $NP_EXTRA_LOCAL_TARGET, server: $NP_AGENT_SERVER_URLS [transport=$NP_TUNNEL_TRANSPORT])"
 }
 
 # -------------------------------------------------
-# Management
+# Management（覆盖所有已安装组件：VPS server + 本机主/第二 agent）
 # -------------------------------------------------
 cmd_status() {
     echo "=== VPS ($NP_VPS_HOST) — $NP_SERVER_SERVICE ==="
     remote_exec "$NP_VPS_HOST" "sudo systemctl status $NP_SERVER_SERVICE --no-pager" 2>/dev/null || echo "(unreachable or not installed)"
     echo ""
     echo "=== Agent (local) — $NP_AGENT_SERVICE ==="
-    sudo systemctl status $NP_AGENT_SERVICE --no-pager 2>/dev/null || echo "(not installed)"
+    sudo systemctl status "$NP_AGENT_SERVICE" --no-pager 2>/dev/null || echo "(not installed)"
+    if np_unit_installed "$NP_EXTRA_AGENT_SERVICE"; then
+        echo ""
+        echo "=== Agent extra (local) — $NP_EXTRA_AGENT_SERVICE (node ${NP_EXTRA_NODE_ID:-?} → $NP_EXTRA_LOCAL_TARGET) ==="
+        sudo systemctl status "$NP_EXTRA_AGENT_SERVICE" --no-pager 2>/dev/null || echo "(not running)"
+    fi
 }
 
 cmd_logs() {
+    local pids=()
     echo "=== VPS logs ($NP_SERVER_SERVICE) ==="
     remote_exec "$NP_VPS_HOST" "sudo journalctl -u $NP_SERVER_SERVICE -f -o cat --no-hostname --since '2 minutes ago'" &
-    local server_pid=$!
+    pids+=($!)
+    if np_unit_installed "$NP_EXTRA_AGENT_SERVICE"; then
+        echo "=== Agent extra logs (local, $NP_EXTRA_AGENT_SERVICE) ==="
+        sudo journalctl -u "$NP_EXTRA_AGENT_SERVICE" -f -o cat --no-hostname --since '2 minutes ago' &
+        pids+=($!)
+    fi
     echo "=== Agent logs (local, $NP_AGENT_SERVICE) ==="
-    sudo journalctl -u $NP_AGENT_SERVICE -f -o cat --no-hostname --since '2 minutes ago'
-    kill $server_pid 2>/dev/null || true
+    sudo journalctl -u "$NP_AGENT_SERVICE" -f -o cat --no-hostname --since '2 minutes ago'
+    kill "${pids[@]}" 2>/dev/null || true
 }
 
 cmd_restart() {
     log "Restarting server on $NP_VPS_HOST ..."
     remote_exec "$NP_VPS_HOST" "sudo systemctl restart $NP_SERVER_SERVICE"
-    log "Restarting agent (local) ..."
-    sudo systemctl restart $NP_AGENT_SERVICE
+    log "Restarting agent (local, $NP_AGENT_SERVICE) ..."
+    sudo systemctl restart "$NP_AGENT_SERVICE"
+    if np_unit_installed "$NP_EXTRA_AGENT_SERVICE"; then
+        log "Restarting agent extra (local, $NP_EXTRA_AGENT_SERVICE) ..."
+        sudo systemctl restart "$NP_EXTRA_AGENT_SERVICE"
+    fi
     log "Done."
 }
 
 cmd_stop() {
     log "Stopping server on $NP_VPS_HOST ..."
     remote_exec "$NP_VPS_HOST" "sudo systemctl stop $NP_SERVER_SERVICE"
-    log "Stopping agent (local) ..."
-    sudo systemctl stop $NP_AGENT_SERVICE
+    log "Stopping agent (local, $NP_AGENT_SERVICE) ..."
+    sudo systemctl stop "$NP_AGENT_SERVICE"
+    if np_unit_installed "$NP_EXTRA_AGENT_SERVICE"; then
+        log "Stopping agent extra (local, $NP_EXTRA_AGENT_SERVICE) ..."
+        sudo systemctl stop "$NP_EXTRA_AGENT_SERVICE"
+    fi
     log "Done."
 }
 
@@ -521,16 +860,19 @@ show_usage() {
     cat <<EOF
 Usage: $0 <command>
 
-Commands:
-  build         Build proxy-server / proxy-agent binaries
-  ca            Generate mTLS certificates (internal CA + server + agent)
-  deploy        Full deploy: build + ca + certs + server(VPS) + agent(node)
-  deploy-server Deploy proxy-server to VPS (incl. cert generation & distribution)
-  deploy-agent  Deploy proxy-agent locally (this machine, incl. cert install)
-  status        Check service status (VPS remote + agent local)
-  logs          Tail logs (VPS server remote + agent local)
-  restart       Restart services
-  stop          Stop services
+Commands（每个组件独立部署；deploy-server 不会安装任何 agent）:
+  build               Build proxy-server / proxy-agent binaries
+  ca                  Generate mTLS certificates (internal CA + server + both agent certs)
+  deploy-server       Deploy proxy-server to VPS only (certs + server.yaml + service)
+  deploy-agent        Deploy the primary agent locally only: node $NP_NODE_ID → $NP_LOCAL_TARGET
+                      (config $NP_DIR, binary /usr/local/bin/proxy-agent, service $NP_AGENT_SERVICE)
+  deploy-agent-extra  Deploy the second agent locally only: node $NP_EXTRA_NODE_ID → $NP_EXTRA_LOCAL_TARGET,
+                      serves $NP_EXTRA_DOMAIN (config $NP_EXTRA_AGENT_DIR,
+                      binary $NP_EXTRA_AGENT_BIN_INSTALL, service $NP_EXTRA_AGENT_SERVICE)
+  status              Check service status (VPS server + local agents)
+  logs                Tail logs (VPS server + local agents)
+  restart             Restart all installed services
+  stop                Stop all installed services
 
 Note:
   This script handles mTLS certs for the internal server↔agent tunnel.
@@ -538,12 +880,23 @@ Note:
   CA server cert, SAN covers NP_PUBLIC_DOMAIN); origin (30152) is plain HTTP.
 
 Environment overrides:
-  NP_ENV=$NP_ENV (test|main；main 默认 VPS=computeflux、服务名 nodeproxy-*-main.service)
+  NP_ENV=$NP_ENV (仅 main；computefluxtest 已下线，双域名合并转发默认开启)
+  NP_EXTRA_DOMAIN=$NP_EXTRA_DOMAIN (合并进转发的第二域名；空 = 仅单域名)
+  NP_EXTRA_NODE_ID=$NP_EXTRA_NODE_ID (第二个 agent 节点 ID/证书 CN/nodes[].id；deploy-agent-extra 安装)
   NP_VPS_HOST=$NP_VPS_HOST
   NP_SERVER_URL=$NP_SERVER_URL (auto-detected from VPS IP if unset)
   NP_NODE_ID=$NP_NODE_ID
   NP_BUSINESS_PORT=$NP_BUSINESS_PORT
   NP_TUNNEL_PORT=$NP_TUNNEL_PORT
+  NP_TUNNEL_UDP=$NP_TUNNEL_UDP (1 = server 同时监听 UDP QUIC 隧道信道 tunnel_udp_listen；0 = 仅 TCP)
+  NP_TUNNEL_TRANSPORT=$NP_TUNNEL_TRANSPORT (agent 隧道信道: tcp=yamux（默认，兼容旧行为）/ quic=QUIC over UDP)
+  NP_LISTEN_EXTRA=$NP_LISTEN_EXTRA (额外业务口监听，逗号分隔，如 ":443")
+  NP_VHOSTS=$NP_VHOSTS (按域名拆分：域名1=node1;域名2=node2)
+  NP_EXTRA_AGENT_SERVICE=$NP_EXTRA_AGENT_SERVICE (第二 agent 服务名)
+  NP_EXTRA_AGENT_DIR=$NP_EXTRA_AGENT_DIR (第二 agent 配置目录)
+  NP_EXTRA_AGENT_BIN_INSTALL=$NP_EXTRA_AGENT_BIN_INSTALL (第二 agent 二进制安装路径，独立于主 agent)
+  NP_EXTRA_LOCAL_TARGET=$NP_EXTRA_LOCAL_TARGET (第二 agent 回源目标)
+  NP_PUBLIC_TLS_EXTRA_CERT/KEY=第二域名证书对（生成 business_tls.certs 池）
   NP_LOCAL_TARGET=$NP_LOCAL_TARGET
   NP_LOCAL_TUNNEL_PORT=$NP_LOCAL_TUNNEL_PORT
   NP_LOCAL_TUNNEL_TARGET=$NP_LOCAL_TUNNEL_TARGET
@@ -566,15 +919,16 @@ EOF
 # -------------------------------------------------
 CMD="${1:-help}"
 case "$CMD" in
-    build)         cmd_build ;;
-    ca)            cmd_ca ;;
-    deploy)        cmd_deploy ;;
-    deploy-server) cmd_deploy_server ;;
-    deploy-agent)  cmd_deploy_agent ;;
-    status)        cmd_status ;;
-    logs)          cmd_logs ;;
-    restart)       cmd_restart ;;
-    stop)          cmd_stop ;;
-    help|--help|-h) show_usage ;;
-    *)             show_usage; exit 1 ;;
+    build)              cmd_build ;;
+    ca)                 cmd_ca ;;
+    deploy-server)      cmd_deploy_server ;;
+    deploy-agent)       cmd_deploy_agent ;;
+    deploy-agent-extra) cmd_deploy_agent_extra ;;
+    status)             cmd_status ;;
+    logs)               cmd_logs ;;
+    restart)            cmd_restart ;;
+    stop)               cmd_stop ;;
+    help|--help|-h)     show_usage ;;
+    deploy)             err "链式 'deploy' 命令已移除：请独立部署各组件（deploy-server / deploy-agent / deploy-agent-extra）" ;;
+    *)                  show_usage; exit 1 ;;
 esac

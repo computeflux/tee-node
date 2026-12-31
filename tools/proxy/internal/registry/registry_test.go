@@ -5,13 +5,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/computeflux/nodeproxy/internal/tunnelx"
 	"github.com/libp2p/go-yamux/v5"
 	"github.com/stretchr/testify/require"
 )
 
-// testSession 建一对真实 TCP 上的 yamux session（server 端），
-// 客户端连接保持打开以维持 session 存活。
-func testSession(t *testing.T) *yamux.Session {
+// testSession 建一对真实 TCP 上的 yamux session（server 端，包装成
+// tunnelx.Session），客户端连接保持打开以维持 session 存活。
+func testSession(t *testing.T) tunnelx.Session {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -33,7 +34,7 @@ func testSession(t *testing.T) *yamux.Session {
 		sess.Close()
 		clientConn.Close()
 	})
-	return sess
+	return tunnelx.WrapYamux(sess, nil)
 }
 
 func newTestRegistry(t *testing.T, maxHBAge time.Duration) *Registry {
@@ -127,6 +128,27 @@ func TestPickExclude(t *testing.T) {
 	require.Equal(t, "node-b", r.Pick("cn", true, map[string]bool{"node-a": true}).ID)
 	// 全部排除 → nil
 	require.Nil(t, r.Pick("cn", true, map[string]bool{"node-a": true, "node-b": true}))
+}
+
+func TestPickInAllowSet(t *testing.T) {
+	r := newTestRegistry(t, time.Minute)
+	sessA, sessB := testSession(t), testSession(t)
+	require.NoError(t, r.Register("node-a", sessA))
+	require.NoError(t, r.Register("node-b", sessB))
+	r.Heartbeat("node-a", true)
+	r.Heartbeat("node-b", true)
+
+	// 白名单内且同地域 → 选白名单内
+	require.Equal(t, "node-a", r.PickIn(map[string]bool{"node-a": true}, "cn", false, nil).ID)
+	// 白名单内无该地域节点且未开兜底 → nil（不借其他域名的节点）
+	require.Nil(t, r.PickIn(map[string]bool{"node-b": true}, "cn", false, nil))
+	// 跨地域兜底同样受白名单约束：仅当 node-b 在白名单内才可选
+	require.Equal(t, "node-b", r.PickIn(map[string]bool{"node-b": true}, "cn", true, nil).ID)
+	// 空白名单 → 无节点可选；nil 白名单 → 等价 Pick（不限制）
+	require.Nil(t, r.PickIn(map[string]bool{}, "cn", true, nil))
+	require.Equal(t, "node-a", r.PickIn(nil, "cn", false, nil).ID)
+	// 白名单与 exclude 组合：白名单内全被排除 → nil
+	require.Nil(t, r.PickIn(map[string]bool{"node-a": true}, "cn", true, map[string]bool{"node-a": true}))
 }
 
 func TestUnregisterIfSessionIdentity(t *testing.T) {

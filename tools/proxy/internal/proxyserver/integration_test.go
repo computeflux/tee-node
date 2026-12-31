@@ -197,9 +197,15 @@ func startServer(t *testing.T, cfg proxyserver.Config, res *stubResolver) *proxy
 }
 
 func startAgent(t *testing.T, ctx context.Context, srv *proxyserver.Server, certs *testutil.CertFiles, nodeID, target string) {
+	startAgentAt(t, ctx, srv.TunnelAddr(), certs, nodeID, target)
+}
+
+// startAgentAt 指定隧道 URL 启动 agent（URL 可带 quic:// scheme 走 QUIC/UDP 信道；
+// 裸 host:port = TCP，与旧行为一致）。
+func startAgentAt(t *testing.T, ctx context.Context, url string, certs *testutil.CertFiles, nodeID, target string) {
 	t.Helper()
 	cfg := proxyagent.Config{
-		ServerURLs:        []string{srv.TunnelAddr()},
+		ServerURLs:        []string{url},
 		NodeID:            nodeID,
 		LocalTarget:       target,
 		CertFile:          certs.Agents[nodeID].CertFile,
@@ -215,6 +221,61 @@ func startAgent(t *testing.T, ctx context.Context, srv *proxyserver.Server, cert
 			fmt.Fprintf(os.Stderr, "agent %s exited: %v\n", nodeID, err)
 		}
 	}()
+}
+
+// TestEndToEndOverQUIC 验证 QUIC(UDP) 隧道信道：node-a 经 quic:// 注册并承载
+// 业务请求与 raw 端口转发；node-b 保持 TCP——双信道混跑互不干扰。
+func TestEndToEndOverQUIC(t *testing.T) {
+	dir := t.TempDir()
+	certs := testutil.WriteCerts(t, dir, []string{"DNS:localhost", "IP:127.0.0.1"}, []string{"node-a", "node-b"})
+	backend := startHTTPBackend(t, "backend-a")
+	echoAddr := startTCPEchoBackend(t)
+
+	cfg := testServerConfig(certs)
+	cfg.TunnelUDPListen = "127.0.0.1:0"
+	cfg.PortForwards = []proxyserver.PortForwardConfig{{
+		Name: "fwd-quic", Listen: "127.0.0.1:0", Protocol: "tcp", Node: "node-a", Local: echoAddr,
+	}}
+
+	res := &stubResolver{}
+	res.set("cn") // 请求路由到 node-a（cn 地域，QUIC 信道）
+	srv := startServer(t, cfg, res)
+	require.NotEmpty(t, srv.TunnelUDPAddr())
+
+	agentCtx, agentCancel := context.WithCancel(context.Background())
+	defer agentCancel()
+	startAgentAt(t, agentCtx, "quic://"+srv.TunnelUDPAddr(), certs, "node-a", backend.addr())
+	startAgent(t, agentCtx, srv, certs, "node-b", backend.addr())
+
+	waitHealthy(t, srv, "node-a", "node-b")
+	require.Equal(t, "quic", srv.NodeTransport("node-a")) // node-a 确实经 QUIC 注册
+	require.Equal(t, "tcp", srv.NodeTransport("node-b"))
+
+	// 业务口：请求经 node-a 的 QUIC 隧道回源
+	resp, body := doGet(t, srv.BusinessAddr(), "/")
+	require.Equal(t, 200, resp.StatusCode)
+	require.Equal(t, "backend-a", body)
+
+	// raw 端口转发：走同一条 QUIC 隧道（OpenStream + Target TLV）
+	fwdAddr := srv.ForwardAddr("fwd-quic")
+	require.NotEmpty(t, fwdAddr)
+	conn, err := net.DialTimeout("tcp", fwdAddr, 5*time.Second)
+	require.NoError(t, err)
+	defer conn.Close()
+	require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
+	msg := "quic-fwd-ping"
+	_, err = conn.Write([]byte(msg))
+	require.NoError(t, err)
+	buf := make([]byte, len(msg))
+	_, err = io.ReadFull(conn, buf)
+	require.NoError(t, err)
+	require.Equal(t, msg, string(buf))
+
+	// 切到 node-b（TCP 信道）：双信道混跑下路由仍正确
+	res.set("other")
+	resp, body = doGet(t, srv.BusinessAddr(), "/")
+	require.Equal(t, 200, resp.StatusCode)
+	require.Equal(t, "backend-a", body)
 }
 
 // TestEndToEndGeoRouting 验证：CN→node-a、外国→node-b、审计头透传、
@@ -603,4 +664,150 @@ func TestBusinessTLS(t *testing.T) {
 	require.NoError(t, err)
 	respPlain.Body.Close()
 	require.Equal(t, http.StatusBadRequest, respPlain.StatusCode)
+}
+
+// doGetHost 用指定 Host 头发一次 GET（按域名拆分路由测试用）。
+func doGetHost(t *testing.T, addr, path, host string) (*http.Response, string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, "http://"+addr+path, nil)
+	require.NoError(t, err)
+	req.Host = host
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	require.NoError(t, err)
+	body, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	require.NoError(t, err)
+	return resp, string(body)
+}
+
+// TestVHostDomainRouting 验证按域名拆分：Host 精确命中 → 专属节点池
+// （跨地域兜底不跨域名；该域名节点全灭时 503 不泄漏）；未命中 → 全局 GeoIP 路由。
+func TestVHostDomainRouting(t *testing.T) {
+	dir := t.TempDir()
+	certs := testutil.WriteCerts(t, dir, []string{"DNS:localhost", "IP:127.0.0.1"}, []string{"node-a", "node-b"})
+
+	backendA := startHTTPBackend(t, "AAA")
+	backendB := startHTTPBackend(t, "BBB")
+
+	res := &stubResolver{}
+	res.set("cn")
+
+	cfg := testServerConfig(certs)
+	// 两节点同地域，排除 GeoIP 变量：路由结果应全部由 vhosts 解释
+	cfg.Nodes = []proxyserver.NodeConfig{
+		{ID: "node-a", Region: "cn"},
+		{ID: "node-b", Region: "cn"},
+	}
+	cfg.VHosts = []proxyserver.VHostConfig{
+		{Domain: "api.example.com", Nodes: []string{"node-a"}},
+		{Domain: "test-api.example.com", Nodes: []string{"node-b"}},
+	}
+	srv := startServer(t, cfg, res)
+
+	ctxA, cancelA := context.WithCancel(context.Background())
+	defer cancelA()
+	ctxB, cancelB := context.WithCancel(context.Background())
+	defer cancelB()
+	startAgent(t, ctxA, srv, certs, "node-a", backendA.addr())
+	startAgent(t, ctxB, srv, certs, "node-b", backendB.addr())
+	waitHealthy(t, srv, "node-a", "node-b")
+
+	// ① 域名命中 → 专属节点（客户端地域变化不影响域名路由）
+	resp, body := doGetHost(t, srv.BusinessAddr(), "/", "api.example.com")
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Equal(t, "AAA", body)
+	res.set("other")
+	_, body = doGetHost(t, srv.BusinessAddr(), "/", "test-api.example.com")
+	require.Equal(t, "BBB", body)
+
+	// ② Host 带端口 / 大写 → 归一化后命中
+	_, body = doGetHost(t, srv.BusinessAddr(), "/", "API.Example.com:8443")
+	require.Equal(t, "AAA", body)
+
+	// ③ 未命中 → 全局 GeoIP 路由（两节点同地域，任一返回 200 即可）
+	resp, _ = doGet(t, srv.BusinessAddr(), "/")
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	// ④ 域名隔离：node-b 下线后 test-api → 503（不跨域名兜底到 node-a）；api 不受影响
+	cancelB()
+	deadline := time.Now().Add(10 * time.Second)
+	for len(srv.HealthyNodeIDs()) > 1 && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	require.Equal(t, []string{"node-a"}, srv.HealthyNodeIDs())
+
+	resp, _ = doGetHost(t, srv.BusinessAddr(), "/", "test-api.example.com")
+	require.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
+	_, body = doGetHost(t, srv.BusinessAddr(), "/", "api.example.com")
+	require.Equal(t, "AAA", body)
+}
+
+// TestBusinessTLSPoolServes 验证多证书池业务口能正常提供 TLS 服务
+// （按 SNI 选证书由 Go TLS 栈完成，这里验证证书池加载 + 握手可用 + h2 配置不报错）。
+func TestBusinessTLSPoolServes(t *testing.T) {
+	dir := t.TempDir()
+	certs := testutil.WriteCerts(t, dir, []string{"DNS:localhost", "IP:127.0.0.1"}, []string{"node-a"})
+
+	cfg := testServerConfig(certs)
+	cfg.BusinessTLS = proxyserver.BusinessTLSConfig{Certs: []proxyserver.CertPairConfig{
+		{Cert: certs.ServerCertFile, Key: certs.ServerKeyFile},
+		{Cert: certs.ServerCertFile, Key: certs.ServerKeyFile},
+	}}
+	srv := startServer(t, cfg, &stubResolver{})
+
+	caPEM, err := os.ReadFile(certs.CAFile)
+	require.NoError(t, err)
+	pool := x509.NewCertPool()
+	require.True(t, pool.AppendCertsFromPEM(caPEM))
+
+	// 无节点注册 → 请求应到达路由层并返回 503；验证的是 TLS 可用且证书链可信
+	c := &http.Client{Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "localhost"},
+	}}
+	resp, err := c.Get("https://" + srv.BusinessAddr() + "/")
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
+}
+
+// TestListenExtraServes 验证 listen_extra 额外业务口与主口行为一致：
+// 共享同一路由/vhosts/证书池，TLS 均可用。
+func TestListenExtraServes(t *testing.T) {
+	dir := t.TempDir()
+	certs := testutil.WriteCerts(t, dir, []string{"DNS:localhost", "IP:127.0.0.1"}, []string{"node-a"})
+	backend := startHTTPBackend(t, "AAA")
+
+	cfg := testServerConfig(certs)
+	cfg.Nodes = []proxyserver.NodeConfig{{ID: "node-a", Region: "cn"}}
+	cfg.ListenExtra = []string{":0"} // 双栈 ephemeral，与 listen（127.0.0.1:0）字符串不同、不冲突
+	cfg.BusinessTLS = proxyserver.BusinessTLSConfig{Cert: certs.ServerCertFile, Key: certs.ServerKeyFile}
+
+	res := &stubResolver{}
+	res.set("cn")
+	srv := startServer(t, cfg, res)
+	require.Len(t, srv.ExtraAddrs(), 1)
+
+	agentCtx, agentCancel := context.WithCancel(context.Background())
+	defer agentCancel()
+	startAgent(t, agentCtx, srv, certs, "node-a", backend.addr())
+	waitHealthy(t, srv, "node-a")
+
+	caPEM, err := os.ReadFile(certs.CAFile)
+	require.NoError(t, err)
+	pool := x509.NewCertPool()
+	require.True(t, pool.AppendCertsFromPEM(caPEM))
+	client := &http.Client{Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "localhost"},
+	}}
+
+	// 主口与额外口都能完整服务同一节点（同一路由/证书）
+	for _, addr := range append([]string{srv.BusinessAddr()}, srv.ExtraAddrs()...) {
+		resp, err := client.Get("https://" + addr + "/")
+		require.NoError(t, err)
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, resp.StatusCode, "addr %s", addr)
+		require.Equal(t, "AAA", string(body), "addr %s", addr)
+	}
 }

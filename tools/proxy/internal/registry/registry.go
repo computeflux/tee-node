@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/libp2p/go-yamux/v5"
+	"github.com/computeflux/nodeproxy/internal/tunnelx"
 )
 
 var ErrUnknownNode = errors.New("registry: unknown node id")
@@ -18,7 +18,7 @@ var ErrUnknownNode = errors.New("registry: unknown node id")
 type NodeState struct {
 	ID           string
 	Region       string
-	Session      *yamux.Session
+	Session      tunnelx.Session // 隧道会话（TCP+yamux 或 QUIC/UDP，agent 拨号时自选）
 	RegisteredAt time.Time
 
 	probeOK atomic.Bool
@@ -74,7 +74,7 @@ func (r *Registry) RegionOf(id string) (string, bool) {
 
 // Register 注册/替换节点 session；nodeID 必须在权威映射中。
 // 同一 nodeID 重复注册（agent 重连残留旧 session）时关闭旧 session。
-func (r *Registry) Register(id string, s *yamux.Session) error {
+func (r *Registry) Register(id string, s tunnelx.Session) error {
 	region, ok := r.regionOf[id]
 	if !ok {
 		return ErrUnknownNode
@@ -95,7 +95,7 @@ func (r *Registry) Register(id string, s *yamux.Session) error {
 
 // UnregisterIf 仅当当前注册的 session 仍是 s 时移除节点
 // （防止旧 goroutine 误删重连后的新 session）。
-func (r *Registry) UnregisterIf(id string, s *yamux.Session) {
+func (r *Registry) UnregisterIf(id string, s tunnelx.Session) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if n, ok := r.nodes[id]; ok && n.Session == s {
@@ -150,6 +150,13 @@ func (r *Registry) HealthyIDs() []string {
 // 没有且 fallbackCross 时取任意健康节点；否则返回 nil。
 // exclude 中的节点跳过（调用方 OpenStream 失败后重试用）。
 func (r *Registry) Pick(region string, fallbackCross bool, exclude map[string]bool) *NodeState {
+	return r.PickIn(nil, region, fallbackCross, exclude)
+}
+
+// PickIn 在 Pick 基础上增加节点白名单：allow 非 nil 时仅 ID 在其中的节点参与选择
+// （vhosts 按域名拆分流量用；空集合 = 无节点可选）。allow 为 nil 等价于 Pick。
+// 跨地域兜底同样受白名单约束——域名之间互不兜底。
+func (r *Registry) PickIn(allow map[string]bool, region string, fallbackCross bool, exclude map[string]bool) *NodeState {
 	r.mu.RLock()
 	snapshot := make([]*NodeState, 0, len(r.nodes))
 	for _, n := range r.nodes {
@@ -160,6 +167,9 @@ func (r *Registry) Pick(region string, fallbackCross bool, exclude map[string]bo
 	pick := func(inRegion bool) *NodeState {
 		var best *NodeState
 		for _, n := range snapshot {
+			if allow != nil && !allow[n.ID] {
+				continue
+			}
 			if exclude != nil && exclude[n.ID] {
 				continue
 			}

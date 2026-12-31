@@ -7,10 +7,12 @@ import (
 	"time"
 
 	"github.com/computeflux/nodeproxy/internal/protocol"
+	"github.com/computeflux/nodeproxy/internal/tunnelx"
 	"github.com/libp2p/go-yamux/v5"
+	"github.com/quic-go/quic-go"
 )
 
-// yamuxConfig 隧道 session 配置。
+// yamuxConfig TCP 隧道 session 配置（QUIC 参数见 tunnelx.DefaultQUICConfig）。
 //
 // ConnectionWriteTimeout 30s：国际链路（RTT ≈ 370ms）上 LLM 流式响应占满
 // 上行时，反向的小帧（window update / 请求）可能停滞 >5s；旧值 5s 会误杀
@@ -29,8 +31,8 @@ func yamuxConfig() *yamux.Config {
 	return c
 }
 
-// handleTunnel 处理一条 agent 拨入：mTLS → 校验证书 CN → yamux →
-// 首条 stream 为控制流（register/ack/heartbeat）→ 注册进 registry。
+// handleTunnel 处理一条 agent 拨入（TCP 路径）：mTLS → 校验证书 CN →
+// yamux → serveAgent（注册/心跳/数据面与 QUIC 路径共用）。
 func (s *Server) handleTunnel(raw net.Conn) {
 	defer raw.Close()
 	if tcp, ok := raw.(*net.TCPConn); ok {
@@ -63,19 +65,52 @@ func (s *Server) handleTunnel(raw net.Conn) {
 		s.log.Error("tunnel yamux server", "node", nodeID, "err", err)
 		return
 	}
+
+	s.serveAgent(tunnelx.WrapYamux(sess, tc), nodeID, region, remote)
+}
+
+// handleQUICConn 处理一条 agent 拨入（QUIC/UDP 路径）：TLS1.3 + mTLS 握手
+// 已由 quic-go 在 Listener.Accept 完成 → 校验证书 CN → serveAgent。
+func (s *Server) handleQUICConn(qconn *quic.Conn) {
+	// quic-go 无普通 Close()；异步 CloseWithError 保证各 return 路径都释放连接。
+	defer func() { go qconn.CloseWithError(0, "handler exit") }()
+	remote := qconn.RemoteAddr().String()
+
+	peerCerts := qconn.ConnectionState().TLS.PeerCertificates
+	if len(peerCerts) == 0 {
+		s.log.Warn("tunnel udp: no peer certificate", "remote", remote)
+		return
+	}
+	nodeID := peerCerts[0].Subject.CommonName
+	region, ok := s.reg.RegionOf(nodeID)
+	if !ok {
+		s.log.Warn("tunnel udp: unknown node id (not in server config)", "cn", nodeID, "remote", remote)
+		return
+	}
+
+	s.serveAgent(tunnelx.WrapQUIC(qconn), nodeID, region, remote)
+}
+
+// serveAgent 传输无关的隧道会话流程：注册窗口防挂死 → 控制流（协议约定
+// session 的第一条双向流）→ 注册进 registry → 心跳读循环 / 拒绝多余流 →
+// 等会话结束后注销。TCP(yamux) 与 QUIC 两路径在此汇合。
+func (s *Server) serveAgent(sess tunnelx.Session, nodeID, region, remote string) {
 	defer sess.Close()
 
 	// 防挂死：已完成 mTLS 握手但始终不开控制流的连接（agent 故障/证书被盗用）
-	// 不能永久占用 goroutine/fd。给底层 conn 设注册窗口 deadline，
-	// yamux 内部读随之超时 → AcceptStream 报错 → 本函数返回并关闭连接。
-	// 注册成功拿到控制流后立即清除 deadline（后续心跳由 keepalive/CloseChan 兜底）。
-	_ = tc.SetReadDeadline(time.Now().Add(s.registerTimeout))
-
-	// 协议约定：agent 打开的第一条 stream 固定为控制流。
+	// 不能永久占用 goroutine/fd。TCP 路径给底层 conn 设注册窗口 deadline
+	// （yamux 内部读随之超时 → AcceptStream 报错）；QUIC 路径给 accept 挂
+	// 临时期限 ctx（另有 MaxIdleTimeout 兜底）。拿到控制流后清除窗口。
+	if w, ok := sess.(tunnelx.RegisterWindowSetter); ok {
+		w.SetRegisterWindow(s.registerTimeout)
+	}
 	ctrl, err := sess.AcceptStream()
-	_ = tc.SetReadDeadline(time.Time{})
+	if w, ok := sess.(tunnelx.RegisterWindowSetter); ok {
+		w.SetRegisterWindow(0)
+	}
 	if err != nil {
-		s.log.Warn("tunnel: control stream accept failed", "node", nodeID, "err", err)
+		s.log.Warn("tunnel: control stream accept failed", "node", nodeID,
+			"transport", sess.Transport(), "err", err)
 		return
 	}
 
@@ -87,24 +122,25 @@ func (s *Server) handleTunnel(raw net.Conn) {
 		s.log.Warn("tunnel register rejected", "node", nodeID, "reason", err.Error(), "remote", remote)
 		return
 	}
-	s.log.Info("agent registered", "node", nodeID, "region", region, "remote", remote)
+	s.log.Info("agent registered", "node", nodeID, "region", region, "remote", remote,
+		"transport", sess.Transport())
 
 	s.wg.Add(2)
 	go func() { defer s.wg.Done(); s.controlReadLoop(ctrl, nodeID) }()
 	go func() { defer s.wg.Done(); s.rejectExtraStreams(sess, nodeID) }()
 
 	select {
-	case <-sess.CloseChan():
+	case <-sess.Closed():
 	case <-s.ctx.Done():
 	}
 	s.reg.UnregisterIf(nodeID, sess)
 	ctrl.Close()
-	s.log.Info("agent disconnected", "node", nodeID)
+	s.log.Info("agent disconnected", "node", nodeID, "transport", sess.Transport())
 }
 
 // registerAgent 校验注册消息、登记 session、回 ack、并立即打一次心跳
 // （携带注册帧里的本地探测结果，使节点注册后马上可被选择）。
-func (s *Server) registerAgent(ctrl *yamux.Stream, sess *yamux.Session, nodeID string) error {
+func (s *Server) registerAgent(ctrl net.Conn, sess tunnelx.Session, nodeID string) error {
 	_ = ctrl.SetReadDeadline(time.Now().Add(s.registerTimeout))
 	msg, err := protocol.ReadControl(ctrl)
 	_ = ctrl.SetReadDeadline(time.Time{})
@@ -134,7 +170,7 @@ func (s *Server) registerAgent(ctrl *yamux.Stream, sess *yamux.Session, nodeID s
 }
 
 // controlReadLoop 读控制流上的心跳/错误消息，直到 session 结束。
-func (s *Server) controlReadLoop(ctrl *yamux.Stream, nodeID string) {
+func (s *Server) controlReadLoop(ctrl net.Conn, nodeID string) {
 	for {
 		msg, err := protocol.ReadControl(ctrl)
 		if err != nil {
@@ -149,8 +185,9 @@ func (s *Server) controlReadLoop(ctrl *yamux.Stream, nodeID string) {
 	}
 }
 
-// rejectExtraStreams 关闭 agent 违规打开的额外 stream（协议约定只有控制流）。
-func (s *Server) rejectExtraStreams(sess *yamux.Session, nodeID string) {
+// rejectExtraStreams 关闭 agent 违规打开的额外 stream（协议约定只有控制流；
+// 数据流一律由 server 侧发起）。
+func (s *Server) rejectExtraStreams(sess tunnelx.Session, nodeID string) {
 	for {
 		st, err := sess.AcceptStream()
 		if err != nil {

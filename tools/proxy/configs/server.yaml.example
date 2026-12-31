@@ -2,7 +2,10 @@
 # 启动：proxy-server -config /etc/nodeproxy/server.yaml
 
 listen: ":443"                    # 公网业务口（L7 HTTP 反代；配 business_tls 则在此终结 TLS）
-tunnel_listen: ":7000"            # agent 隧道口（mTLS，仅允许 agent 证书接入）
+tunnel_listen: ":7000"            # agent 隧道口（TCP + mTLS + yamux，仅允许 agent 证书接入）
+# tunnel_udp_listen: ":7000"      # 可选：QUIC(UDP) 隧道口（与 TCP 同端口号即可，TCP/UDP 独立 socket）
+#                                 # agent 侧用 NP_TUNNEL_TRANSPORT=quic 或 NP_SERVER_URLS=quic://host:port 选择信道；
+#                                 # 两信道帧协议完全一致，旧 TCP agent 不受影响，同一 server 可混跑
 public_addr: "api.example.com:443" # 公开入口地址（写入元数据帧 dst；DNS A 记录应指向本机）
 
 # 业务口 TLS 终结（可选，独立于隧道 mTLS）：
@@ -12,6 +15,13 @@ public_addr: "api.example.com:443" # 公开入口地址（写入元数据帧 dst
 #business_tls:
 #  cert: /etc/nodeproxy/public.pem
 #  key:  /etc/nodeproxy/public.key
+#
+# 多证书池（多域名共用一个业务口时，一域名一对证书；Go TLS 栈按 SNI 自动选择，
+# 无 SNI/未命中用第一对；与 cert/key 互斥）：
+#business_tls:
+#  certs:
+#    - { cert: /etc/nodeproxy/api.pem,      key: /etc/nodeproxy/api.key }
+#    - { cert: /etc/nodeproxy/test-api.pem, key: /etc/nodeproxy/test-api.key }
 
 geoip:
   mode: geoip2                    # geoip2 = GeoLite2（生产，已拍板）；cidr = CN CIDR 列表（开发/测试兜底）
@@ -33,6 +43,18 @@ limits:
 nodes:                            # 权威映射：agent 证书 CN 必须等于 id，地域以此为准（不信任 agent 自报）
   - { id: node-cn-01, region: cn }
   - { id: node-us-01, region: other }
+
+# 按域名拆分（可选）：Host 精确命中时优先于 GeoIP 路由，把请求限定在该域名的
+# 节点白名单内；跨地域兜底同样限制在白名单内（域名之间互不兜底）。
+# 未命中任何 vhost 的请求走全局 GeoIP 路由（原有行为，完全向后兼容）。
+# 典型场景：多环境 API 共用一台 proxy-server（api.example.com → 生产节点，
+# test-api.example.com → 测试节点），agent 侧零改动，只需各 agent 证书 CN
+# 与 nodes[].id 一致并注册到同一台 server。
+#vhosts:
+#  - domain: api.example.com
+#    nodes: [node-cn-01]
+#  - domain: test-api.example.com
+#    nodes: [node-us-01]
 
 # 公网端口转发（经既有 mTLS/yamux agent 隧道，节点无需公网 IP）
 #   protocol: tcp + node/local → 把公网 TCP 连接盲转到指定节点本机地址

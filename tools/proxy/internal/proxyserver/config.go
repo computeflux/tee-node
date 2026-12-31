@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"strings"
 
 	"github.com/computeflux/nodeproxy/internal/geo"
 )
@@ -13,6 +14,14 @@ import (
 type NodeConfig struct {
 	ID     string `yaml:"id"`
 	Region string `yaml:"region"`
+}
+
+// VHostConfig server.yaml vhosts[] 条目：请求域名 → 可选节点白名单的权威映射。
+// Host 精确命中时优先于 GeoIP 路由，且跨地域兜底同样限制在该域名的节点内
+// （域名之间互不兜底）；未命中任何 vhost 的请求走原有全局 GeoIP 路由。
+type VHostConfig struct {
+	Domain string   `yaml:"domain"` // 精确域名（小写、不含端口；Resolve 会归一化大小写/首尾空白）
+	Nodes  []string `yaml:"nodes"`  // 该域名可选的节点 ID（必须出现在 nodes[] 中）
 }
 
 // PolicyConfig 分流策略。
@@ -44,6 +53,15 @@ type TLSConfig struct {
 type BusinessTLSConfig struct {
 	Cert string `yaml:"cert"`
 	Key  string `yaml:"key"`
+	// Certs 多证书池（一个域名一对证书；Go TLS 栈按 SNI 自动选择，
+	// 无 SNI/未命中时用第一对）。与 cert/key 互斥。
+	Certs []CertPairConfig `yaml:"certs"`
+}
+
+// CertPairConfig 业务口多证书池中的一对 cert/key。
+type CertPairConfig struct {
+	Cert string `yaml:"cert"`
+	Key  string `yaml:"key"`
 }
 
 // PortForwardConfig 公网端口转发配置：
@@ -72,17 +90,27 @@ type TimeoutsConfig struct {
 
 // Config 对应 server.yaml。
 type Config struct {
-	Listen       string              `yaml:"listen"`
-	TunnelListen string              `yaml:"tunnel_listen"`
-	PublicAddr   string              `yaml:"public_addr"`
-	GeoIP        geo.Config          `yaml:"geoip"`
-	Policy       PolicyConfig        `yaml:"policy"`
-	Limits       LimitsConfig        `yaml:"limits"`
-	Nodes        []NodeConfig        `yaml:"nodes"`
-	PortForwards []PortForwardConfig `yaml:"port_forwards"`
-	TLS          TLSConfig           `yaml:"tls"`
-	BusinessTLS  BusinessTLSConfig   `yaml:"business_tls"`
-	Timeouts     TimeoutsConfig      `yaml:"timeouts"`
+	Listen string `yaml:"listen"`
+	// ListenExtra 额外的业务口监听（如 [":443"]）：多域名/多端口共用同一套
+	// L7 路由、vhosts 与证书池；与 listen 同样做 TLS 终结。缺省空 = 单监听。
+	ListenExtra []string `yaml:"listen_extra"`
+	// TunnelListen agent 隧道口（TCP + mTLS + yamux）。
+	TunnelListen string `yaml:"tunnel_listen"`
+	// TunnelUDPListen 可选：QUIC(UDP) 隧道口。配置后在 tunnel_listen（TCP）之外
+	// 同时监听 UDP 上的 QUIC 隧道（同一套 mTLS 材料）；agent 侧由 NP_SERVER_URLS
+	// 的 scheme 选择信道（quic://host:port）。可与 tunnel_listen 同端口号
+	// （TCP/UDP 是独立 socket，不冲突）。缺省空 = 仅 TCP。
+	TunnelUDPListen string              `yaml:"tunnel_udp_listen"`
+	PublicAddr      string              `yaml:"public_addr"`
+	GeoIP           geo.Config          `yaml:"geoip"`
+	Policy          PolicyConfig        `yaml:"policy"`
+	Limits          LimitsConfig        `yaml:"limits"`
+	Nodes           []NodeConfig        `yaml:"nodes"`
+	VHosts          []VHostConfig       `yaml:"vhosts"`
+	PortForwards    []PortForwardConfig `yaml:"port_forwards"`
+	TLS             TLSConfig           `yaml:"tls"`
+	BusinessTLS     BusinessTLSConfig   `yaml:"business_tls"`
+	Timeouts        TimeoutsConfig      `yaml:"timeouts"`
 }
 
 // Resolve 应用默认值并校验；就地修改 cfg。
@@ -90,8 +118,24 @@ func (c *Config) Resolve() error {
 	if c.Listen == "" {
 		return errors.New("listen is required")
 	}
+	// listen_extra：格式校验 + 与 listen/彼此去重（字符串级；绑定冲突由 net.Listen fail-fast 兜底）
+	seenListen := map[string]bool{c.Listen: true}
+	for i, addr := range c.ListenExtra {
+		if err := validateListenAddr(addr); err != nil {
+			return fmt.Errorf("listen_extra[%d] %q: %w", i, addr, err)
+		}
+		if seenListen[addr] {
+			return fmt.Errorf("listen_extra[%d]: duplicate listen address %q", i, addr)
+		}
+		seenListen[addr] = true
+	}
 	if c.TunnelListen == "" {
 		return errors.New("tunnel_listen is required")
+	}
+	if c.TunnelUDPListen != "" {
+		if err := validateListenAddr(c.TunnelUDPListen); err != nil {
+			return fmt.Errorf("tunnel_udp_listen %q: %w", c.TunnelUDPListen, err)
+		}
 	}
 	if c.PublicAddr == "" {
 		return errors.New("public_addr is required")
@@ -108,6 +152,26 @@ func (c *Config) Resolve() error {
 			return fmt.Errorf("duplicate node id %q", n.ID)
 		}
 		seen[n.ID] = true
+	}
+	vhostSeen := make(map[string]bool, len(c.VHosts))
+	for i := range c.VHosts {
+		v := &c.VHosts[i]
+		v.Domain = strings.ToLower(strings.TrimSpace(v.Domain))
+		if v.Domain == "" {
+			return fmt.Errorf("vhosts[%d]: domain is required", i)
+		}
+		if vhostSeen[v.Domain] {
+			return fmt.Errorf("duplicate vhost domain %q", v.Domain)
+		}
+		vhostSeen[v.Domain] = true
+		if len(v.Nodes) == 0 {
+			return fmt.Errorf("vhosts[%q]: nodes is required（全节点兜底请不配置该 vhost）", v.Domain)
+		}
+		for _, id := range v.Nodes {
+			if !seen[id] {
+				return fmt.Errorf("vhosts[%q]: unknown node %q", v.Domain, id)
+			}
+		}
 	}
 	forwardNames := make(map[string]bool, len(c.PortForwards))
 	for i := range c.PortForwards {
@@ -170,7 +234,16 @@ func (c *Config) Resolve() error {
 	if c.TLS.CA == "" || c.TLS.Cert == "" || c.TLS.Key == "" {
 		return errors.New("tls.ca / tls.cert / tls.key are required")
 	}
-	if (c.BusinessTLS.Cert == "") != (c.BusinessTLS.Key == "") {
+	if len(c.BusinessTLS.Certs) > 0 {
+		if c.BusinessTLS.Cert != "" || c.BusinessTLS.Key != "" {
+			return errors.New("business_tls.cert/key and business_tls.certs are mutually exclusive")
+		}
+		for i, cp := range c.BusinessTLS.Certs {
+			if (cp.Cert == "") != (cp.Key == "") {
+				return fmt.Errorf("business_tls.certs[%d]: cert and key must be set together", i)
+			}
+		}
+	} else if (c.BusinessTLS.Cert == "") != (c.BusinessTLS.Key == "") {
 		return errors.New("business_tls.cert and business_tls.key must be set together")
 	}
 	return nil

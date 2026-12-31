@@ -48,6 +48,40 @@ func TestConfigResolveValidation(t *testing.T) {
 	}
 }
 
+func TestSplitServerURL(t *testing.T) {
+	okCases := []struct{ in, transport, addr string }{
+		{"127.0.0.1:7000", "tcp", "127.0.0.1:7000"}, // 旧格式默认 TCP
+		{"tcp://host.example:7000", "tcp", "host.example:7000"},
+		{"quic://47.82.181.251:7000", "quic", "47.82.181.251:7000"},
+		{"udp://[::1]:443", "quic", "[::1]:443"}, // udp:// 是 quic 别名
+	}
+	for _, c := range okCases {
+		tr, addr, err := splitServerURL(c.in)
+		require.NoError(t, err, c.in)
+		require.Equal(t, c.transport, tr, c.in)
+		require.Equal(t, c.addr, addr, c.in)
+	}
+
+	badCases := []string{"", "no-port", "host:abc", "host:99999", "quic://noport", "quic://host:abc", "http://h:1"}
+	for _, u := range badCases {
+		_, _, err := splitServerURL(u)
+		require.Error(t, err, u)
+	}
+}
+
+func TestConfigResolveWithTransportSchemes(t *testing.T) {
+	c := Config{
+		// 多信道混用互备：QUIC 优先，TCP 兜底
+		ServerURLs:  []string{"quic://127.0.0.1:7000", "tcp://127.0.0.2:7001", "127.0.0.3:7002"},
+		NodeID:      "node-a",
+		LocalTarget: "127.0.0.1:61000",
+		CertFile:    "/nonexistent/c.pem",
+		KeyFile:     "/nonexistent/k.pem",
+		CAFile:      "/nonexistent/ca.pem",
+	}
+	require.NoError(t, c.Resolve())
+}
+
 func TestValidateForwardTarget(t *testing.T) {
 	for _, target := range []string{"127.0.0.1:19000", "localhost:19000", "[::1]:19000"} {
 		require.NoError(t, validateForwardTarget(target, nil), target)

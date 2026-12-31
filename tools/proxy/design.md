@@ -382,5 +382,84 @@ Zed/客户端 ──HTTPS(TLS 在 VPS 终结)──▶ VPS:8443 [proxy-server L7
 
 - `19000/tcp 走 agent 隧道`：节点无公网 IP，必须由 agent 代为拨节点本机 `127.0.0.1:19000`；元数据帧新增私有 TLV `0xE2` 携带目标 `host:port`，缺省时仍走原 L7 HTTP 路径（与旧 agent 兼容；raw 转发需要新 agent）。agent 侧只允许回环目标，其他目标需用 `NP_FORWARD_TARGETS` 白名单（默认 `127.0.0.1:19000`；若 tee-node 在 Docker 容器中且 19000 未发布，需设为容器 IP:19000，如 `172.17.0.2:19000`）。
 - **19001/udp 必须由 VPS 直接应答，不能隧道转发到节点**：若经隧道转发，节点只能看到 VPS/agent 的源地址，无法用于 NAT 穿透。
-- 部署：`hack/nodeproxy-deploy-to-test.sh` 生成的 `server.yaml` 已包含 `local-tunnel`(19000/tcp) 与 `stun`(19001/udp)；VPS 防火墙/安全组需放行 TCP 19000 与 UDP 19001。
+- 部署：`hack/nodeproxy-deploy.sh`（main 环境，经 `nodeproxy-deploy-to-main.sh`）生成的 `server.yaml` 已包含 `local-tunnel`(19000/tcp) 与 `stun`(19001/udp)；VPS 防火墙/安全组需放行 TCP 19000 与 UDP 19001。
 - 测试：`internal/stunlite` 单测（IPv4/IPv6 反射与解析）、`integration_test.go` 的 `TestPortForwardTCP` / `TestPortForwardSTUN`、协议 `Target` TLV 往返。
+
+## 13. 按域名拆分流量（vhosts）与业务口多证书池（2026-12-30）
+
+动机：test-api / api 两套环境合并到同一台 proxy-server，按请求域名把流量拆分到不同节点池（一台 VPS 服务多个域名）。
+
+配置（均可选；不配置时行为与之前完全一致）：
+
+```yaml
+nodes:
+  - { id: node-cn-01,   region: cn }   # 主 agent（api 域名）
+  - { id: test-node-01, region: cn }   # 第二 agent（test-api 域名；deploy-agent-extra 安装）
+vhosts:
+  - domain: api.example.com        # Host 精确匹配（Resolve 归一化小写/去首尾空白）
+    nodes: [node-cn-01]            # 该域名可选节点白名单（必须出现在 nodes[] 中）
+  - domain: test-api.example.com   # 一域名一 agent：各域流量走各自隧道
+    nodes: [test-node-01]
+business_tls:
+  certs:                           # 多证书池：一域名一对证书，Go TLS 栈按 SNI 自动选择（与单 cert/key 互斥）
+    - { cert: /etc/nodeproxy/api.pem,      key: /etc/nodeproxy/api.key }
+    - { cert: /etc/nodeproxy/test-api.pem, key: /etc/nodeproxy/test-api.key }
+```
+
+路由语义：
+
+- **Host 精确命中优先于 GeoIP**：命中后该请求可选节点被限制在 vhost 白名单内（`registry.PickIn` 的 allow 集合）；跨地域兜底同样受白名单约束——**域名之间互不兜底**（某域名节点全灭 → 503，不会泄漏流量到其他域名的节点）。
+- **未命中 → 原有全局 GeoIP 路由**（vhostNodes=nil），完全向后兼容；限流 / 审计头 / SSE 透传逻辑不变。
+- Host 归一化：小写 + 去端口（`net.SplitHostPort`）；HTTP/2 `:authority` 同路径处理。
+- 多证书：`tls.Config.Certificates` 池 + 显式 `NextProtos: ["h2", "http/1.1"]`（ServeTLS 隐式做的 h2 启用，手动构造 listener 时必须保留，否则只剩 HTTP/1.1）；无 SNI / 未命中用第一对。
+- **agent 侧零改动**：agent 仍只认 node ID + CA；域名 → 节点映射完全是 server.yaml 的权威配置（与 regionOf 同理念：不信任客户端自报）。
+- 日志：业务访问日志与 `no healthy node` 告警新增 `domain` 字段，便于定位哪个域名无可用节点。
+
+测试：`registry_test.go` 的 `TestPickInAllowSet`、`config_test.go` 的 `TestVHostConfigValidation`、`integration_test.go` 的 `TestVHostDomainRouting`（专属节点/归一化/未命中回退/域名隔离 503）与 `TestBusinessTLSPoolServes`。
+
+合并迁移方案（test VPS 下线，2026-12-30 定）：**一个 server、两个 agent 各自建立独立隧道**——api.computeflux.ai→node-01（主 agent）、test-api.computeflux.ai→test-node-01（第二 agent：`deploy-agent-extra` 安装 nodeproxy-agent-extra.service，配置目录 /etc/nodeproxy-extra，二进制 /usr/local/bin/proxy-agent-extra——与主 agent 的 /usr/local/bin/proxy-agent 独立、部署互不影响；证书由主 CA 重签 CN=test-node-01，故无需 CA 合并；回源默认仍是同一台 tee-node（sgx:30152），`NP_EXTRA_LOCAL_TARGET` 可改指不同节点）；server 端 nodes[] 两条目 + `vhosts` 各域指向专属节点 + `business_tls.certs` 池（api LE + test-api LE）+ `listen_extra: [":443"]`（test-api 客户端走无端口 443，dapp/监控零改动）；部署脚本（main 环境）已把这些**内置为默认**、零环境变量（仍可用 `NP_VHOSTS` / `NP_LISTEN_EXTRA` / `NP_PUBLIC_TLS_EXTRA_CERT/KEY` 覆盖，`NP_EXTRA_DOMAIN=""` 关闭合并；第二域名证书默认取 `hack/ssl/test/<域名>-{fullchain,privkey}.pem`），server.yaml 先本地渲染并过 YAML 自检再写 VPS；**各组件部署相互独立**：`deploy-server` 只部署 server（不连带安装任何 agent），agent 分别用 `deploy-agent` / `deploy-agent-extra` 安装，无链式 full-deploy 命令（原 `deploy` 已移除，误用会报错提示）；原 test profile（computefluxtest / deploy-to-test.sh）已移除。**test VPS 关机前还需处置**：certbot（test-api.computeflux.ai 证书续期 timer 在该机，需迁移续期链路）、actives.service(:9100)、minishop-ssr(:3001)。
+
+## 14. 可插拔隧道信道：TCP+yamux / QUIC(UDP)（2026-12-30）
+
+动机：agent↔server 隧道原为 TCP+mTLS+yamux，国际链路弱网/高 RTT（≈370ms）下单包丢失会触发整连接队头阻塞（ConnectionWriteTimeout 曾因此放宽到 30s）。QUIC 跑在 UDP 上，每流独立重传/流控、无跨流队头阻塞，适合作为可 A/B 测试延迟的替代信道。信道**可配置且可混跑**：server 同时监听两种，各 agent 按配置自选，旧 agent 不受影响。
+
+### 架构（internal/tunnelx）
+
+- `tunnelx.Session` 接口抽象复用会话（`OpenStream(ctx)` / `AcceptStream()` / `IsClosed()` / `Close()` / `Closed()` / `Transport()`），上层（registry、业务口 dialTunnel、forward 盲转发、proxyagent 数据面）不再感知底层传输。
+- 两个适配器：`WrapYamux(sess, baseConn)`（TCP，默认信道）与 `WrapQUIC(conn)`（quic-go，UDP）。细节：`*quic.Stream` 缺 LocalAddr/RemoteAddr，由适配器用连接地址补齐；quic-go 无普通 Close()，`Close()` 异步 `CloseWithError(0,…)`；`IsClosed/Closed` 基于 `conn.Context()`。
+- 注册窗口防挂死（「握手完成但始终不开控制流」）两信道各自实现：TCP 路径沿用底层 conn 读 deadline（`RegisterWindowSetter` 接口，server 在接受控制流前设置、拿到后清零）；QUIC 路径给 AcceptStream 挂临时期限 ctx + `MaxIdleTimeout` 兜底。
+- **帧协议完全不变**：控制流（register/ack/heartbeat length-prefixed JSON）+ 数据流（PPv2 兼容元数据帧 + HTTP/1.1 / Target TLV 盲管道），`ProtoVersion` 维持 2——旧 TCP agent 与新 QUIC agent 混跑同一 server 安全。
+
+### 配置
+
+| 位置 | 旋钮 | 说明 |
+|------|------|------|
+| server.yaml | `tunnel_udp_listen: ":7000"` | 可选；配置后额外监听 UDP 上的 QUIC 隧道（可与 TCP 同端口号，独立 socket）；缺省空 = 仅 TCP |
+| agent.env | `NP_SERVER_URLS` 条目 scheme | 裸 `host:port`=TCP（旧行为）/ `quic://host:port`（别名 `udp://`）/ `tcp://`；多地址可混信道互备（如 QUIC 优先、TCP 兜底） |
+| 部署脚本 | `NP_TUNNEL_UDP`（默认 1）、`NP_TUNNEL_TRANSPORT`（默认 tcp） | server 渲染 tunnel_udp_listen；agent 写 agent.env 时 quic → URL 自动加 `quic://` scheme |
+
+### 安全与参数
+
+- QUIC 复用 TCP 隧道同一套 mTLS 材料（同 CA/server/agent 证书）：强制 TLS 1.3 + `RequireAndVerifyClientCert` + ALPN `nodeproxy-tunnel/1`；CN 白名单校验、注册协议、心跳全部不变。
+- `tunnelx.DefaultQUICConfig()` 两端共用（改一处同改）：KeepAlivePeriod 10s / MaxIdleTimeout 30s（对齐 yamux keepalive + 写停滞容忍）；单流接收窗口 initial 512KB、max 1MB（对齐 yamux MaxStreamWindowSize=1MB 的防 bufferbloat 策略）。
+- ⚠️ 运维注意：VPS 安全组/防火墙需放行 UDP 隧道口（默认 7000）QUIC agent 才能接入；部分国际链路对 UDP 有 QoS/限速，生产切换前先在实际链路 A/B。
+
+### 观测与 A/B 测试
+
+- server 日志 `agent registered … transport=tcp|quic`；`Server.NodeTransport(id)`（测试/运维观测）；agent「registered」日志带 transport。
+- A/B runbook：① `deploy-server`（默认双信道监听，安全组放行 UDP 7000）→ ② `NP_TUNNEL_TRANSPORT=quic bash hack/nodeproxy-deploy-to-main.sh deploy-agent[-extra]` → ③ 对比 TTFB：`curl -sk -o /dev/null -w 'ttfb=%{time_starttransfer}s\n' https://api.computeflux.ai:8443/v1/models`（多次取 p50/p95）；回退只需 `NP_TUNNEL_TRANSPORT=tcp` 重新部署 agent，两信道可长期共存。
+
+测试：`tunnelx_test.go`（yamux/QUIC 适配器 512KB 回声、deadline、Close 语义、注册窗口超时）；`integration_test.go` 的 `TestEndToEndOverQUIC`（node-a 经 quic:// 注册并承载业务口请求 + raw 端口转发，node-b 保持 TCP，双信道混跑路由验证）；`config_test.go` 的 `TestTunnelUDPListenValidation`；`agent_test.go` 的 `TestSplitServerURL`。
+
+### 2026-12-31 test-api 502 事故：QUIC 流额度耗尽（根因 + 修复）
+
+**现象**：test-api.computeflux.ai 切 DNS 后正常运行 ~5.4h，12-31 04:30 起所有请求 502（`open stream to test-node-01: context deadline exceeded`，逐小时恶化 11→29→38 次）；api 域名（TCP）正常；心跳正常、节点始终显示健康（所以是 502 而非 503），QUIC 会话自注册后从未断开。
+
+**根因**：quic-go 的 `Stream.Close()` **只关写方向**（发 FIN）不关读方向，与 net.Conn/TCP/yamux 的「Close=双向全关」语义不同，而代码库统一按全双工关闭假设编写。客户端流式中途断开（dapp SSE/长响应期间关页面、失败后重试风暴）时：server 端 `nodeConn.Close()` 只发 FIN → server 侧无人再读 → agent 侧响应写被流控窗口（initial 512KB / max 1MB）永久卡住 → 该流两端永不「完成」→ MAX_STREAMS 额度永不回补。每次断开永久泄漏一个流额度，5 小时真实流量后触顶 quic-go 默认并发流上限 `DefaultMaxIncomingStreams=100`，此后所有 OpenStreamSync 阻塞到超时。失败越多→重试/断开越多→恶化越快（与观测到的加速曲线吻合）。TCP/yamux 无并发流硬上限，故只有 QUIC 信道中招。
+
+**修复**（回归测试全绿）：
+1. **完全关闭语义**（`tunnelx.quicConn.Close`）：`Stream.Close()`（FIN）后补 `CancelRead(code)` 发 RESET_STREAM——双向彻底终止、立即解锁对端在途写、两端归还流控/并发流额度；幂等。回归测试：`TestQUICCloseUnblocksPeerWrite`（开流方关闭后对端 3MB 大写入必须立即报错解锁，旧语义下会永久卡死）+ `TestQUICStreamBudgetReclaimed`（串行 150 条 > 上限 100，开/回声/关全不阻塞且数据完整）。
+2. **自愈回收**（`proxyserver.noteOpenStreamResult`，dialTunnel / handleForwardConn 接入）：同一节点连续开流失败达 `recycleAfterOpenFails=2` → 主动关闭该 session（异步、幂等）→ agent 秒级退避重连重注册，新会话额度清零——把「小时级中断」压成「秒级抖动」，对任何未来同类问题兜底。单测：`selfheal_test.go`。
+3. **不要调大 `stream_dial_timeout`**：它是「在已建立会话上开出第一条流」的超时（健康时毫秒级），不是请求时长上限；LLM 长请求不受它约束——两端 http.Server 读写超时均为 0，长流程由 `limits.idle_timeout: 10m` 兜底（双向 10 分钟零字节才回收，token 流一直在发送、永不触发）。若改成 10m：每个卡住的请求会挂 10 分钟 × 3 次重试 = 单请求最坏 30 分钟，严格更差。
+
+**运维观测**：server 日志出现 `recycling tunnel session: consecutive open-stream failures` ERROR 即自愈触发；修复后若仍频繁出现（小时级多次）说明另有累积路径，需进一步插桩。

@@ -3,6 +3,9 @@
 // 一个「元数据帧 + HTTP/1.1」连接，由本端 http.Server 服务并经连接池
 // 回源到本机 tee-node（明文 HTTP，127.0.0.1 回环）。对 tee-node 零改动、
 // 零入站端口。
+//
+// 隧道信道可配置：NP_SERVER_URLS 条目支持 "host:port"（默认 TCP+yamux）
+// 与 "quic://host:port"（QUIC over UDP，别名 udp://），多地址可混用互备。
 package proxyagent
 
 import (
@@ -17,11 +20,14 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/computeflux/nodeproxy/internal/protocol"
+	"github.com/computeflux/nodeproxy/internal/tunnelx"
 	"github.com/libp2p/go-yamux/v5"
+	"github.com/quic-go/quic-go"
 )
 
 // ErrConfigRejected server 拒绝注册（nodeID 不在白名单 / 协议版本不匹配等），
@@ -30,9 +36,11 @@ var ErrConfigRejected = errors.New("agent: rejected by server")
 
 // Config agent 配置（cmd 侧从 NP_* 环境变量构建）。
 type Config struct {
-	ServerURLs  []string // "host:port"（TLS 隐含），逗号分隔多地址互备
-	NodeID      string   // 必须与 server.yaml nodes[].id 及证书 CN 一致
-	LocalTarget string   // 本机 tee-node 地址（host:port，明文 HTTP 回源），如 127.0.0.1:30152
+	// ServerURLs 隧道地址，逗号分隔多地址互备；条目可带信道 scheme：
+	// "host:port"（默认 TCP+yamux）/ "tcp://host:port" / "quic://host:port"（QUIC over UDP）。
+	ServerURLs  []string
+	NodeID      string // 必须与 server.yaml nodes[].id 及证书 CN 一致
+	LocalTarget string // 本机 tee-node 地址（host:port，明文 HTTP 回源），如 127.0.0.1:30152
 	CertFile    string
 	KeyFile     string
 	CAFile      string
@@ -53,12 +61,8 @@ func (c *Config) Resolve() error {
 		return errors.New("server_urls is required")
 	}
 	for _, u := range c.ServerURLs {
-		host, port, err := net.SplitHostPort(u)
-		if err != nil || host == "" || port == "" {
-			return fmt.Errorf("server_urls entry %q: want host:port", u)
-		}
-		if n, perr := strconv.Atoi(port); perr != nil || n < 1 || n > 65535 {
-			return fmt.Errorf("server_urls entry %q: bad port", u)
+		if _, _, err := splitServerURL(u); err != nil {
+			return fmt.Errorf("server_urls entry %q: %w", u, err)
 		}
 	}
 	if c.NodeID == "" {
@@ -144,37 +148,21 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	}
 }
 
-// runSession 建立一次会话：拨号 → mTLS → yamux → 注册 → 心跳/数据流循环。
-// 注册成功后返回 nil（会话结束即返回，由 Run 决定是否重连）。
+// runSession 建立一次会话：按信道拨号（TCP+yamux / QUIC）→ 注册 →
+// 心跳/数据流循环。注册成功后返回 nil（会话结束即返回，由 Run 决定是否重连）。
 func runSession(ctx context.Context, url string, baseTLS *tls.Config, cfg Config, logger *slog.Logger) error {
-	host, _, err := net.SplitHostPort(url)
+	transport, addr, err := splitServerURL(url)
+	if err != nil {
+		return fmt.Errorf("bad server url %q: %w", url, err)
+	}
+	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return fmt.Errorf("bad server url %q: %w", url, err)
 	}
 
-	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}
-	conn, err := dialer.DialContext(ctx, "tcp", url)
+	sess, err := dialSession(ctx, transport, addr, host, baseTLS)
 	if err != nil {
-		return fmt.Errorf("dial %s: %w", url, err)
-	}
-	// 隧道是高频小帧（header/window update/心跳）+ 370ms RTT：关 Nagle，
-	// 否则小包被延迟ACK压着走，延迟毛刺明显（server 侧 accept 的 conn 同样设置）。
-	if tcp, ok := conn.(*net.TCPConn); ok {
-		_ = tcp.SetNoDelay(true)
-	}
-
-	tlsConf := baseTLS.Clone()
-	tlsConf.ServerName = host
-	tc := tls.Client(conn, tlsConf)
-	if err := tc.HandshakeContext(ctx); err != nil {
-		conn.Close()
-		return fmt.Errorf("tls handshake with %s: %w", url, err)
-	}
-
-	sess, err := yamux.Client(tc, yamuxConfig(), nil)
-	if err != nil {
-		tc.Close()
-		return fmt.Errorf("yamux client: %w", err)
+		return err
 	}
 	defer sess.Close()
 
@@ -207,7 +195,8 @@ func runSession(ctx context.Context, url string, baseTLS *tls.Config, cfg Config
 	if ack.Type == protocol.CtrlError || ack.Status != "ok" {
 		return fmt.Errorf("%w: %s", ErrConfigRejected, ack.Status)
 	}
-	logger.Info("registered to proxy-server", "server", url, "node", cfg.NodeID, "target", cfg.LocalTarget, "probe_ok", probeOK)
+	logger.Info("registered to proxy-server", "server", url, "node", cfg.NodeID,
+		"target", cfg.LocalTarget, "probe_ok", probeOK, "transport", sess.Transport())
 
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -230,10 +219,10 @@ func runSession(ctx context.Context, url string, baseTLS *tls.Config, cfg Config
 		}
 	}()
 
-	// L7 数据面：每条 yamux 数据流先读元数据帧（审计），再喂入
+	// L7 数据面：每条隧道数据流先读元数据帧（审计），再喂入
 	// streamListener；每 session 一个 http.Server 把所有 stream 当作连接
 	// 服务，handler 经连接池回源本机 tee-node。
-	listener := newStreamListener()
+	listener := newStreamListener(sess.Transport())
 	httpSrv := &http.Server{
 		Handler:           logRequests(logger, newOriginProxy(cfg, logger)),
 		ReadHeaderTimeout: 30 * time.Second,
@@ -277,19 +266,90 @@ func runSession(ctx context.Context, url string, baseTLS *tls.Config, cfg Config
 	}()
 
 	select {
-	case <-sess.CloseChan():
+	case <-sess.Closed():
 	case <-ctx.Done():
 	case <-ctrlErrCh:
 	}
 	cancel()
 	_ = listener.Close() // Accept 返回错误 → httpSrv.Serve 退出
-	_ = httpSrv.Close()  // 立即关闭在途连接（yamux stream）
+	_ = httpSrv.Close()  // 立即关闭在途连接（隧道 stream）
 	sess.Close()
 	wg.Wait()
 	return nil
 }
 
-func sendHeartbeat(ctrl *yamux.Stream, cfg Config) {
+// dialSession 按信道名建立底层会话：tcp = Dial+TLS1.2+yamux（既有默认，
+// 行为不变）；quic = QUIC 拨号（TLS1.3+mTLS+ALPN，DialAddr 内部完成握手）。
+func dialSession(ctx context.Context, transport, addr, host string, baseTLS *tls.Config) (tunnelx.Session, error) {
+	switch transport {
+	case "tcp":
+		dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}
+		conn, err := dialer.DialContext(ctx, "tcp", addr)
+		if err != nil {
+			return nil, fmt.Errorf("dial %s: %w", addr, err)
+		}
+		// 隧道是高频小帧（header/window update/心跳）+ 370ms RTT：关 Nagle，
+		// 否则小包被延迟ACK压着走，延迟毛刺明显（server 侧 accept 的 conn 同样设置）。
+		if tcp, ok := conn.(*net.TCPConn); ok {
+			_ = tcp.SetNoDelay(true)
+		}
+
+		tlsConf := baseTLS.Clone()
+		tlsConf.ServerName = host
+		tc := tls.Client(conn, tlsConf)
+		if err := tc.HandshakeContext(ctx); err != nil {
+			conn.Close()
+			return nil, fmt.Errorf("tls handshake with %s: %w", addr, err)
+		}
+
+		ys, err := yamux.Client(tc, yamuxConfig(), nil)
+		if err != nil {
+			tc.Close()
+			return nil, fmt.Errorf("yamux client: %w", err)
+		}
+		return tunnelx.WrapYamux(ys, tc), nil
+
+	case "quic":
+		qtls := baseTLS.Clone()
+		qtls.ServerName = host
+		qtls.MinVersion = tls.VersionTLS13 // QUIC 强制 TLS 1.3（基础配置为 TCP 路径的 1.2）
+		qtls.NextProtos = []string{tunnelx.ALPN}
+		qc, err := quic.DialAddr(ctx, addr, qtls, tunnelx.DefaultQUICConfig())
+		if err != nil {
+			return nil, fmt.Errorf("quic dial %s: %w", addr, err)
+		}
+		return tunnelx.WrapQUIC(qc), nil
+
+	default:
+		return nil, fmt.Errorf("unknown transport %q", transport)
+	}
+}
+
+// splitServerURL 解析带信道 scheme 的 server 地址："host:port"（默认 TCP，
+// 兼容旧格式）/ "tcp://host:port" / "quic://host:port"（别名 "udp://"）。
+// 返回信道名与裸 host:port。
+func splitServerURL(u string) (transport, addr string, err error) {
+	switch {
+	case strings.HasPrefix(u, "quic://"):
+		transport, addr = "quic", strings.TrimPrefix(u, "quic://")
+	case strings.HasPrefix(u, "udp://"):
+		transport, addr = "quic", strings.TrimPrefix(u, "udp://")
+	case strings.HasPrefix(u, "tcp://"):
+		transport, addr = "tcp", strings.TrimPrefix(u, "tcp://")
+	default:
+		transport, addr = "tcp", u
+	}
+	host, port, serr := net.SplitHostPort(addr)
+	if serr != nil || host == "" || port == "" {
+		return "", "", fmt.Errorf("want [scheme://]host:port")
+	}
+	if n, perr := strconv.Atoi(port); perr != nil || n < 1 || n > 65535 {
+		return "", "", fmt.Errorf("bad port")
+	}
+	return transport, addr, nil
+}
+
+func sendHeartbeat(ctrl net.Conn, cfg Config) {
 	probeOK := probeLocal(cfg.LocalTarget)
 	msg := protocol.ControlMessage{
 		Type:    protocol.CtrlHeartbeat,
