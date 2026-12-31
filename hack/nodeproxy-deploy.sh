@@ -88,9 +88,9 @@ set -euo pipefail
 #   NP_VHOSTS              按域名拆分节点池："域名1=node1[,node2];域名2=node3"
 #                           （节点 ID 目前仅支持 NP_NODE_ID；未列出的域名走 GeoIP 全局
 #                           路由；默认 "主域名→NP_NODE_ID;第二域名→NP_TEST_NODE_ID"）
-#   NP_DIR             远程证书/配置目录（默认: /etc/nodeproxy）
+#   NP_DIR             远程证书/配置目录（main profile 默认: /etc/nodeproxy-main）
 #   NP_GEOIP_MODE      geoip 模式: cidr | geoip2（默认: cidr）
-#   NP_BUILD_DIR       本地构建输出目录（默认: <repo>/hack/build/proxy）
+#   NP_BUILD_DIR       本地构建输出目录（main profile 默认: <repo>/hack/build/proxy-main）
 
 # -------------------------------------------------
 # Resolve script directory → repo root
