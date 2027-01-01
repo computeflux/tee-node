@@ -33,6 +33,9 @@ func main() {
 		HeartbeatInterval: envDur("NP_HEARTBEAT", 15*time.Second),
 		IdleTimeout:       envDur("NP_IDLE_TIMEOUT", 10*time.Minute),
 
+		// 统计端点（GET /stats JSON，供 loader 面板 Agent 页）；空 = 关闭零暴露。
+		StatsAddr: envStr("NP_STATS_ADDR", ""),
+
 		// 默认允许 127.0.0.1:19000（local_tunnel）；其他非回环目标需显式配置。
 		AllowedForwardTargets: splitCSV(envStr("NP_FORWARD_TARGETS", "127.0.0.1:19000")),
 	}

@@ -25,6 +25,8 @@ cd "$ROOT"
 BASE_P2P_PORT=${BASE_P2P_PORT:-30150}   # nodeN p2p = BASE+3N, rpc = p2p+1, gql = p2p+2
 LOCAL_TUNNEL_PORT=${LOCAL_TUNNEL_PORT:-19000} # node0 local_tunnel 宿主端口（nodeproxy :19000 转发目标）
 SVS_HOST="${SVS_HOST:-xiaobai.asyou.me}"
+# 可选：容器内可见的 PCCS 地址（镜像入口启动时重写 /etc/sgx_default_qcnl.conf）；留空 = 用镜像烘焙配置。
+PCCS_URL=${PCCS_URL-}
 
 NODES=()
 BUILD=1
@@ -80,6 +82,7 @@ deploy_node() {
         -e SGX_VERIFY_SERVICE_URL=http://$SVS_HOST:8004 \
         -e NOTIFY_PUSH_SECRET=4a56b7a0d5eb5af09a5ec9ed00fa1518861219ef5a22d2d8eac329068c83aa6c \
         -e NOTIFY_ACTIVES_URL=http://xiaobai.asyou.me:9100 \
+        -e PCCS_URL=${PCCS_URL:-} \
         "$img"
 
     if [ "$n" = "0" ]; then

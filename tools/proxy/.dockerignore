@@ -1,0 +1,8 @@
+# 构建只需要 go.mod / go.sum / cmd/ / internal/；其余排除以缩小上下文
+configs/
+deploy/
+*.md
+Dockerfile
+.dockerignore
+build-agent-image.sh
+.git

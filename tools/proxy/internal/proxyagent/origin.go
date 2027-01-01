@@ -5,12 +5,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/computeflux/nodeproxy/internal/pipe"
@@ -63,16 +65,17 @@ func (a streamAddr) String() string  { return a.network + "-stream" }
 // 若元数据帧带 Target（raw TCP 端口转发，如 19000），则不经 HTTP，
 // 直接拨节点本机目标做双向盲管道。
 // 移交后 stream 归 http.Server 所有（session 结束时随隧道一起关闭）。
-func feedStream(ctx context.Context, st net.Conn, l *streamListener, cfg Config, logger *slog.Logger) {
+func feedStream(ctx context.Context, st net.Conn, l *streamListener, cfg Config, stats *Stats, logger *slog.Logger) {
 	mf, _, err := protocol.ReadMetaFrame(st)
 	if err != nil {
 		logger.Warn("bad meta frame", "err", err)
 		st.Close()
 		return
 	}
+	stats.ConnOpened()
 	hexID := hex.EncodeToString(mf.ConnID[:])
 	if mf.Target != "" {
-		handleForwardStream(ctx, st, mf, hexID, cfg, logger)
+		handleForwardStream(ctx, st, mf, hexID, cfg, stats, logger)
 		return
 	}
 	logger.Info("conn_open",
@@ -91,7 +94,7 @@ func feedStream(ctx context.Context, st net.Conn, l *streamListener, cfg Config,
 
 // handleForwardStream 处理 raw TCP 端口转发流：校验目标 → 拨本机目标 →
 // 双向盲管道。目标默认只允许回环，其他需在 NP_FORWARD_TARGETS 白名单中。
-func handleForwardStream(ctx context.Context, st net.Conn, mf *protocol.MetaFrame, hexID string, cfg Config, logger *slog.Logger) {
+func handleForwardStream(ctx context.Context, st net.Conn, mf *protocol.MetaFrame, hexID string, cfg Config, stats *Stats, logger *slog.Logger) {
 	defer st.Close()
 
 	if err := validateForwardTarget(mf.Target, cfg.AllowedForwardTargets); err != nil {
@@ -118,7 +121,11 @@ func handleForwardStream(ctx context.Context, st net.Conn, mf *protocol.MetaFram
 		"mode", "port_forward",
 	)
 	start := time.Now()
+	stats.IncFwdActive()
 	res := pipe.Bidir(ctx, local, st, cfg.IdleTimeout)
+	stats.DecFwdActive()
+	// 统计方向对齐日志语义：B2A = 客户端→节点（up），A2B = 节点→客户端（down）
+	stats.NoteForward(res.B2A, res.A2B)
 	logger.Info("conn_close",
 		"conn", hexID,
 		"target", mf.Target,
@@ -190,29 +197,60 @@ func newOriginProxy(cfg Config, logger *slog.Logger) *httputil.ReverseProxy {
 	}
 }
 
-// logRequests 每请求日志：req_id（与 server 侧对账）/ 真实客户端
-// （X-Forwarded-For，mTLS 隧道内可信）/ 状态 / 耗时。
-func logRequests(logger *slog.Logger, next http.Handler) http.Handler {
+// logRequests 每请求日志 + 流量统计：req_id（与 server 侧对账）/ 真实客户端
+// （X-Forwarded-For，mTLS 隧道内可信）/ 状态 / 耗时；并计数请求体/响应体字节。
+// SSE 等长连接在 ServeHTTP 返回时才记账（active 计数实时、字节数滞后到连接结束）。
+func logRequests(stats *Stats, logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		stats.IncHTTPActive()
+		defer stats.DecHTTPActive()
+		var reqBody *countingBody
+		if r.Body != nil {
+			reqBody = &countingBody{ReadCloser: r.Body}
+			r.Body = reqBody
+		}
 		sw := &statusWriter{ResponseWriter: w}
 		next.ServeHTTP(sw, r)
+		var reqN uint64
+		if reqBody != nil {
+			reqN = reqBody.n.Load()
+		}
+		respN := sw.bytes.Load()
+		stats.NoteRequest(reqN, respN)
 		logger.Info("http",
 			"req_id", r.Header.Get("X-Request-Id"),
 			"client_ip", r.Header.Get("X-Forwarded-For"),
 			"method", r.Method,
 			"path", r.URL.Path,
 			"status", sw.status,
+			"req_bytes", reqN,
+			"resp_bytes", respN,
 			"dur_ms", time.Since(start).Milliseconds(),
 		)
 	})
 }
 
-// statusWriter 捕获响应状态码供日志使用。透传 Flush/Unwrap，
+// countingBody 包装请求体计数（Read 可能发生在 ReverseProxy 内部，用原子计数）。
+type countingBody struct {
+	io.ReadCloser
+	n atomic.Uint64
+}
+
+func (c *countingBody) Read(p []byte) (int, error) {
+	n, err := c.ReadCloser.Read(p)
+	if n > 0 {
+		c.n.Add(uint64(n))
+	}
+	return n, err
+}
+
+// statusWriter 捕获响应状态码与字节数供日志/统计使用。透传 Flush/Unwrap，
 // 否则 ReverseProxy 对 SSE 的流式 flush 失效。
 type statusWriter struct {
 	http.ResponseWriter
 	status int
+	bytes  atomic.Uint64
 }
 
 func (w *statusWriter) WriteHeader(code int) {
@@ -226,7 +264,11 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 	if w.status == 0 {
 		w.status = http.StatusOK
 	}
-	return w.ResponseWriter.Write(b)
+	n, err := w.ResponseWriter.Write(b)
+	if n > 0 {
+		w.bytes.Add(uint64(n))
+	}
+	return n, err
 }
 
 func (w *statusWriter) Flush() {

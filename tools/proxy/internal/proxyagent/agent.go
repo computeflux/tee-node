@@ -57,6 +57,11 @@ type Config struct {
 
 	HeartbeatInterval time.Duration // 默认 15s
 	IdleTimeout       time.Duration // 默认 10m（业务口 keep-alive 空闲回收）
+
+	// StatsAddr 统计端点监听地址（NP_STATS_ADDR，如 ":9601"）；空 = 不起
+	//（零暴露默认）。开启后 GET /stats 返回隧道/连接/流量 JSON 快照，
+	// 供 tee-node-loader 面板 Agent 页轮询。
+	StatsAddr string
 }
 
 // Resolve 校验必填项并应用默认值。
@@ -125,6 +130,15 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		MinVersion:   tls.VersionTLS12,
 	}
 
+	stats := newStats()
+	if addr := strings.TrimSpace(cfg.StatsAddr); addr != "" {
+		go func() {
+			if err := serveStats(ctx, addr, stats); err != nil && ctx.Err() == nil {
+				logger.Warn("stats endpoint stopped", "addr", addr, "err", err)
+			}
+		}()
+	}
+
 	backoff := time.Second
 	const maxBackoff = 30 * time.Second
 	for {
@@ -134,7 +148,8 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		// 按偏好顺序尝试：第一个能建会话的 URL 即当前信道；会话结束后回到
 		// 头部重试——主信道（如 QUIC）恢复后自动接管，无需人工干预。
 		for _, url := range cfg.ServerURLs {
-			err := runSession(ctx, url, baseTLS, cfg, logger)
+			err := runSession(ctx, url, baseTLS, cfg, stats, logger)
+			stats.SessionEnded(errString(err)) // 拨号失败也记入 lastError，供面板展示
 			if errors.Is(err, ErrConfigRejected) {
 				return err
 			}
@@ -157,7 +172,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 
 // runSession 建立一次会话：按信道拨号（TCP+yamux / QUIC）→ 注册 →
 // 心跳/数据流循环。注册成功后返回 nil（会话结束即返回，由 Run 决定是否重连）。
-func runSession(ctx context.Context, url string, baseTLS *tls.Config, cfg Config, logger *slog.Logger) error {
+func runSession(ctx context.Context, url string, baseTLS *tls.Config, cfg Config, stats *Stats, logger *slog.Logger) error {
 	transport, addr, err := splitServerURL(url)
 	if err != nil {
 		return fmt.Errorf("bad server url %q: %w", url, err)
@@ -204,6 +219,7 @@ func runSession(ctx context.Context, url string, baseTLS *tls.Config, cfg Config
 	}
 	logger.Info("registered to proxy-server", "server", url, "node", cfg.NodeID,
 		"target", cfg.LocalTarget, "probe_ok", probeOK, "transport", sess.Transport())
+	stats.SessionUp(url, sess.Transport())
 
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -231,7 +247,7 @@ func runSession(ctx context.Context, url string, baseTLS *tls.Config, cfg Config
 	// 服务，handler 经连接池回源本机 tee-node。
 	listener := newStreamListener(sess.Transport())
 	httpSrv := &http.Server{
-		Handler:           logRequests(logger, newOriginProxy(cfg, logger)),
+		Handler:           logRequests(stats, logger, newOriginProxy(cfg, logger)),
 		ReadHeaderTimeout: 30 * time.Second,
 		IdleTimeout:       cfg.IdleTimeout,
 		// ReadTimeout / WriteTimeout 保持 0：支持大请求体上传与 SSE 长连接。
@@ -251,7 +267,7 @@ func runSession(ctx context.Context, url string, baseTLS *tls.Config, cfg Config
 			if err != nil {
 				return
 			}
-			go feedStream(sctx, st, listener, cfg, logger)
+			go feedStream(sctx, st, listener, cfg, stats, logger)
 		}
 	}()
 

@@ -42,6 +42,9 @@ LOCAL_TUNNEL_PORT=${LOCAL_TUNNEL_PORT:-19000} # node0 local_tunnel 宿主端口�
 # UDP 可用后设置 LOCAL_TUNNEL_P2P_STUN=test-api.computeflux.ai:19001 再部署。
 LOCAL_TUNNEL_P2P_STUN=${LOCAL_TUNNEL_P2P_STUN-}
 SVS_HOST="${SVS_HOST:-xiaobai.asyou.me}"
+# 可选：容器内可见的 PCCS 地址（镜像入口启动时重写 /etc/sgx_default_qcnl.conf，
+# 如 http://pccs.my.lan:8081/sgx/certification/v4/）；留空 = 用镜像烘焙配置。
+PCCS_URL=${PCCS_URL-}
 
 NODES=()
 FRESH=0
@@ -121,6 +124,7 @@ deploy_node() {
         -e NOTIFY_ACTIVES_URL=http://xiaobai.asyou.me:9100 \
         -e GATEWAY_DEBUG_INBOUND=${GATEWAY_DEBUG_INBOUND:-} \
         -e LOCAL_TUNNEL_P2P_STUN=${LOCAL_TUNNEL_P2P_STUN} \
+        -e PCCS_URL=${PCCS_URL:-} \
         "$img"
 
     echo ">>> $name started: p2p=$p2p_port rpc=$rpc_port gql=$gql_port data=$data_dir"
