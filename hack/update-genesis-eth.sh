@@ -144,7 +144,8 @@ genesis_path = os.environ["GENESIS_PATH"]
 with open(genesis_path, "r") as f:
     data = json.load(f)
 
-data["app_state"]["sudo"] = sudo_addr
+# 裸 cometbft init 的 genesis 没有 app_state，自动创建
+data.setdefault("app_state", {})["sudo"] = sudo_addr
 
 with open(genesis_path, "w") as f:
     json.dump(data, f, indent=2)

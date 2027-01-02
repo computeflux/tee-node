@@ -1,3 +1,9 @@
+#!/usr/bin/env bash
+# ⚠️ 必须任一步失败即中止（set -e）：否则 ego-go 编译失败时脚本会继续用
+# 旧 dsecret 签旧二进制、打“新 tag”的过期镜像（2027-01-02 事故：config 改了
+# 三次镜像里还是旧二进制，start-nodes.sh 门禁才拦下来）。
+set -euo pipefail
+
 # get shell path
 SOURCE="$0"
 while [ -h "$SOURCE"  ]; do

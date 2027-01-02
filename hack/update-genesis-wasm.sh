@@ -61,7 +61,8 @@ with open("/tmp/wasm_b64.txt", "r") as f:
     wasm_b64 = f.read().strip()
 with open(genesis_path, "r") as f:
     data = json.load(f)
-data["app_state"]["runtime"]["wasm"] = wasm_b64
+# 裸 cometbft init 的 genesis 没有 app_state，自动创建
+data.setdefault("app_state", {}).setdefault("runtime", {})["wasm"] = wasm_b64
 with open(genesis_path, "w") as f:
     json.dump(data, f, indent=2)
     f.write("\n")
